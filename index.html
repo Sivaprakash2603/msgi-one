@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MSGI One — Alumni Network & Community Hub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #F8FAFC; color: #0F172A; }
+    .msgi-navy { background-color: #0B1F44; }
+    .msgi-gold { background-color: #F59E0B; }
+    .text-msgi-navy { color: #0B1F44; }
+    .text-msgi-gold { color: #F59E0B; }
+    .border-msgi-gold { border-color: #F59E0B; }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(1.9); opacity: 0; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+    .pin-pulse { animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navbar -->
+  <header class="msgi-navy text-white sticky top-0 z-40 shadow-lg border-b border-amber-500/30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center font-extrabold text-slate-950 text-lg shadow">
+          M1
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-extrabold text-lg tracking-tight">MSGI <span class="text-amber-400">One</span></span>
+            <span id="backend-badge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-amber-300 border border-amber-400/30">
+              Syncing...
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-300 hidden sm:block">Meenakshi Sundararajan Group of Institutions • Alumni Network</p>
+        </div>
+      </div>
+
+      <!-- Desktop Navigation -->
+      <nav class="hidden md:flex items-center gap-1 bg-slate-900/70 p-1 rounded-xl border border-slate-700/60">
+        <button onclick="switchTab('directory')" id="nav-directory" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold bg-amber-500 text-slate-950 transition">Directory</button>
+        <button onclick="switchTab('map')" id="nav-map" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition">Global Map</button>
+        <button onclick="switchTab('collaborate')" id="nav-collaborate" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition">Collaborate & Grow</button>
+        <button onclick="switchTab('community')" id="nav-community" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition">Community Feed</button>
+      </nav>
+
+      <button onclick="openModal()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2 rounded-xl shadow transition flex items-center gap-1.5">
+        <span>+ Add My Profile</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Hero Banner -->
+  <section class="msgi-navy text-white pt-8 pb-12 px-4 relative overflow-hidden">
+    <div class="max-w-7xl mx-auto relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+      <div>
+        <span class="inline-block text-xs font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/30 px-3 py-1 rounded-full mb-3">
+          MSEC • MSSM • MCW Unified Network
+        </span>
+        <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+          Bringing Every <span class="text-amber-400">MSGIan</span> Together Across Batches & Borders.
+        </h1>
+        <p class="text-slate-300 text-sm sm:text-base mt-2 max-w-2xl">
+          Connect with verified alumni across 10+ global tech hubs, unlock referrals, book 1-on-1 mentorship, and build together.
+        </p>
+      </div>
+      <div class="grid grid-cols-3 gap-3 sm:gap-4 w-full lg:w-auto">
+        <div class="bg-slate-900/80 border border-slate-700/70 rounded-2xl p-3.5 text-center">
+          <div id="stat-members" class="text-xl sm:text-2xl font-extrabold text-amber-400">6</div>
+          <div class="text-[11px] text-slate-300 font-medium">Registered MSGIans</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-700/70 rounded-2xl p-3.5 text-center">
+          <div class="text-xl sm:text-2xl font-extrabold text-emerald-400">10</div>
+          <div class="text-[11px] text-slate-300 font-medium">Global Chapters</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-700/70 rounded-2xl p-3.5 text-center">
+          <div id="stat-mentors" class="text-xl sm:text-2xl font-extrabold text-sky-400">4</div>
+          <div class="text-[11px] text-slate-300 font-medium">Active Mentors</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 -mt-6 pb-24">
+
+    <!-- TAB 1: DIRECTORY -->
+    <section id="tab-directory" class="tab-panel space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <input id="search-input" oninput="renderDirectory()" type="text" placeholder="Search name, company, city..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-amber-500" />
+          <select id="filter-inst" onchange="renderDirectory()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:border-amber-500">
+            <option value="All">All Institutions (MSEC, MSSM, MCW)</option>
+            <option value="MSEC">MSEC (Engineering)</option>
+            <option value="MSSM">MSSM (Management)</option>
+            <option value="MCW">MCW (Arts & Science)</option>
+          </select>
+          <select id="filter-dept" onchange="renderDirectory()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:border-amber-500">
+            <option value="All">All Departments</option>
+            <option value="IT">Information Technology (IT)</option>
+            <option value="CSE">Computer Science (CSE)</option>
+            <option value="ECE">Electronics (ECE)</option>
+            <option value="EEE">Electrical (EEE)</option>
+            <option value="MECH">Mechanical (MECH)</option>
+            <option value="MBA">MBA / Management</option>
+          </select>
+          <select id="filter-city" onchange="renderDirectory()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:border-amber-500">
+            <option value="All">All Global Cities</option>
+            <option value="Chennai">Chennai, India</option>
+            <option value="Bengaluru">Bengaluru, India</option>
+            <option value="Seattle">Seattle, USA</option>
+            <option value="London">London, UK</option>
+            <option value="Munich">Munich, Germany</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="directory-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
+
+    <!-- TAB 2: GLOBAL MAP -->
+    <section id="tab-map" class="tab-panel hidden space-y-6">
+      <div class="bg-slate-900 text-white rounded-2xl p-6 shadow-lg border border-slate-800">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-xl font-bold">Global MSGIans Chapter Map</h2>
+            <p class="text-xs text-slate-400">Click any glowing chapter hub to filter alumni in that city.</p>
+          </div>
+          <span class="text-xs bg-amber-500/20 text-amber-300 px-3 py-1 rounded-full font-semibold">10 Active Chapters Worldwide</span>
+        </div>
+
+        <!-- Interactive SVG World Map -->
+        <div class="relative w-full overflow-hidden rounded-xl bg-slate-950 border border-slate-800 p-4">
+          <svg viewBox="0 0 1000 460" class="w-full h-auto">
+            <!-- Simplified Continent Silhouettes -->
+            <path d="M120,90 L260,80 L290,160 L230,220 L160,200 L110,140 Z" fill="#1E293B" stroke="#334155" stroke-width="1.5"/>
+            <path d="M240,250 L310,270 L330,360 L280,420 L250,350 Z" fill="#1E293B" stroke="#334155" stroke-width="1.5"/>
+            <path d="M450,85 L560,75 L580,155 L460,165 Z" fill="#1E293B" stroke="#334155" stroke-width="1.5"/>
+            <path d="M465,185 L565,185 L585,320 L515,365 L460,280 Z" fill="#1E293B" stroke="#334155" stroke-width="1.5"/>
+            <path d="M585,95 L830,90 L860,220 L740,255 L650,235 L600,175 Z" fill="#1E293B" stroke="#334155" stroke-width="1.5"/>
+            <path d="M775,300 L865,300 L875,375 L780,380 Z" fill="#1E293B" stroke="#334155" stroke-width="1.5"/>
+            <g id="map-pins"></g>
+          </svg>
+        </div>
+
+        <div id="chapter-cards" class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: COLLABORATE & GROW -->
+    <section id="tab-collaborate" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 space-y-4">
+          <h2 class="text-lg font-extrabold text-msgi-navy">Alumni Referrals, Mentorship & Startup Hub</h2>
+          <div id="opportunities-list" class="space-y-4"></div>
+        </div>
+        <div class="space-y-4">
+          <h2 class="text-lg font-extrabold text-msgi-navy">Upcoming MSGI Events</h2>
+          <div id="events-list" class="space-y-3"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: COMMUNITY FEED -->
+    <section id="tab-community" class="tab-panel hidden max-w-3xl mx-auto space-y-6">
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <h2 class="text-base font-bold text-msgi-navy mb-3">Share an Update, Referral, or Question with MSGIans</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+          <input id="post-author" type="text" placeholder="Your Name (e.g., Siva • MSEC IT '30)" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+          <select id="post-category" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="Referral">Job / Internship Referral</option>
+            <option value="Mentorship">Mentorship / Guidance</option>
+            <option value="Startup">Startup / Project Collab</option>
+            <option value="Campus">Campus & Alumni News</option>
+          </select>
+        </div>
+        <textarea id="post-content" rows="3" placeholder="Write your message to the MSGI community..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm mb-3"></textarea>
+        <div class="flex justify-end">
+          <button onclick="submitPost()" class="msgi-navy hover:bg-slate-800 text-white font-bold text-sm px-5 py-2.5 rounded-xl transition">
+            Post to Community Wall
+          </button>
+        </div>
+      </div>
+
+      <div id="feed-list" class="space-y-4"></div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-4 py-2 z-40 text-center text-[11px] font-semibold">
+    <button onclick="switchTab('directory')" class="text-msgi-navy">Directory</button>
+    <button onclick="switchTab('map')" class="text-slate-500">Global Map</button>
+    <button onclick="switchTab('collaborate')" class="text-slate-500">Collaborate</button>
+    <button onclick="switchTab('community')" class="text-slate-500">Feed</button>
+  </nav>
+
+  <!-- Register Profile Modal -->
+  <div id="profile-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-extrabold text-msgi-navy">Join MSGI One Directory</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
+      </div>
+      <form onsubmit="handleRegister(event)" class="space-y-3">
+        <input id="reg-name" required type="text" placeholder="Full Name" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        <div class="grid grid-cols-2 gap-3">
+          <select id="reg-role" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="Alumni">Alumni</option>
+            <option value="Student">Current Student</option>
+            <option value="Faculty">Faculty Mentor</option>
+          </select>
+          <select id="reg-inst" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="MSEC">MSEC</option>
+            <option value="MSSM">MSSM</option>
+            <option value="MCW">MCW</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <select id="reg-dept" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+            <option value="IT">IT</option>
+            <option value="CSE">CSE</option>
+            <option value="ECE">ECE</option>
+            <option value="EEE">EEE</option>
+            <option value="MECH">MECH</option>
+            <option value="MBA">MBA</option>
+          </select>
+          <input id="reg-batch" required type="number" min="1995" max="2032" value="2030" placeholder="Batch Year" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <input id="reg-company" required type="text" placeholder="Company / Role (e.g., Zoho or B.Tech IT)" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        <div class="grid grid-cols-2 gap-3">
+          <input id="reg-city" required type="text" placeholder="City (e.g., Chennai)" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+          <input id="reg-country" required type="text" placeholder="Country (e.g., India)" class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-600 pt-1">
+          <input id="reg-mentor" type="checkbox" checked class="rounded text-amber-500" />
+          Available to mentor MSGI students & juniors
+        </label>
+        <button type="submit" class="w-full msgi-navy hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-sm shadow transition mt-2">
+          Save Profile to MSGI One
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_ALUMNI = [
+      { id: 1, name: "Karthik Subramanian", role: "Alumni", institution: "MSEC", department: "IT", batch: 2016, company: "Zoho Corporation", city: "Chennai", country: "India", mentor_available: true },
+      { id: 2, name: "Priya Dharshini", role: "Alumni", institution: "MSEC", department: "CSE", batch: 2018, company: "Amazon Web Services", city: "Seattle", country: "USA", mentor_available: true },
+      { id: 3, name: "Arvind Swaminathan", role: "Alumni", institution: "MSSM", department: "MBA", batch: 2015, company: "Deloitte", city: "London", country: "UK", mentor_available: true },
+      { id: 4, name: "Deepika Venkatesh", role: "Alumni", institution: "MCW", department: "CSE", batch: 2019, company: "Microsoft", city: "Bengaluru", country: "India", mentor_available: true },
+      { id: 5, name: "Rohan Krishnan", role: "Alumni", institution: "MSEC", department: "ECE", batch: 2014, company: "Bosch Global", city: "Munich", country: "Germany", mentor_available: false },
+      { id: 6, name: "Siva", role: "Student", institution: "MSEC", department: "IT", batch: 2030, company: "B.Tech IT (1st Year)", city: "Chennai", country: "India", mentor_available: false }
+    ];
+
+    const DEFAULT_POSTS = [
+      { id: 1, author_name: "Karthik Subramanian", author_meta: "MSEC IT '16 • Senior Engineer at Zoho", category: "Referral", content: "Looking for MSEC IT & CSE students interested in backend Python & C systems internships in Chennai. Drop your GitHub links!", likes: 18, created_at: "Today" },
+      { id: 2, author_name: "Priya Dharshini", author_meta: "MSEC CSE '18 • Cloud Architect at AWS Seattle", category: "Mentorship", content: "Hosting a 45-minute weekend AMA for MSGI students preparing for cloud certifications and global tech roles.", likes: 24, created_at: "Yesterday" }
+    ];
+
+    const CHAPTERS = [
+      { city: "Chennai", country: "India", count: "1,420+", x: 695, y: 215 },
+      { city: "Bengaluru", country: "India", count: "680+", x: 682, y: 212 },
+      { city: "Seattle", country: "USA", count: "145+", x: 155, y: 115 },
+      { city: "London", country: "UK", count: "110+", x: 472, y: 112 },
+      { city: "Munich", country: "Germany", count: "85+", x: 510, y: 122 }
+    ];
+
+    const OPPORTUNITIES = [
+      { title: "Software Engineering Intern (Python / Backend)", org: "Zoho Corporation • Chennai", postedBy: "Karthik Subramanian (MSEC IT '16)", tag: "Direct Referral" },
+      { title: "1-on-1 Cloud & System Design Portfolio Review", org: "AWS Global Chapter • Remote", postedBy: "Priya Dharshini (MSEC CSE '18)", tag: "Mentorship Slot" },
+      { title: "Co-Founder / Embedded Hardware Prototyper", org: "MSGI Startup Incubator • Chennai", postedBy: "Arvind Swaminathan (MSSM MBA '15)", tag: "Startup Pitch" }
+    ];
+
+    const EVENTS = [
+      { title: "MSGI Global Alumni Conclave 2026", date: "Dec 18, 2026", loc: "MSEC Auditorium, Kodambakkam" },
+      { title: "Silicon Valley & Seattle Chapter Meetup", date: "Jan 10, 2027", loc: "Seattle Downtown & Zoom Live" },
+      { title: "Campus-to-Corporate Mock Interview Drive", date: "Jan 24, 2027", loc: "MSGI Placement Cell" }
+    ];
+
+    let alumniList = [];
+    let postsList = [];
+    let usingPythonBackend = false;
+
+    async function initApp() {
+      const badge = document.getElementById("backend-badge");
+      try {
+        const res = await fetch("/api/alumni");
+        if (res.ok) {
+          alumniList = await res.json();
+          const postRes = await fetch("/api/posts");
+          postsList = postRes.ok ? await postRes.json() : DEFAULT_POSTS;
+          usingPythonBackend = true;
+          badge.textContent = "● Python SQLite Live";
+          badge.className = "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40";
+        } else {
+          throw new Error("Fallback");
+        }
+      } catch (e) {
+        usingPythonBackend = false;
+        alumniList = JSON.parse(localStorage.getItem("msgi_alumni")) || DEFAULT_ALUMNI;
+        postsList = JSON.parse(localStorage.getItem("msgi_posts")) || DEFAULT_POSTS;
+        badge.textContent = "● Local Storage Mode";
+      }
+      renderAll();
+    }
+
+    function renderAll() {
+      document.getElementById("stat-members").textContent = alumniList.length;
+      document.getElementById("stat-mentors").textContent = alumniList.filter(a => a.mentor_available).length;
+      renderDirectory();
+      renderWorldMap();
+      renderOpportunities();
+      renderCommunityFeed();
+    }
+
+    function renderDirectory() {
+      const q = document.getElementById("search-input").value.toLowerCase();
+      const inst = document.getElementById("filter-inst").value;
+      const dept = document.getElementById("filter-dept").value;
+      const city = document.getElementById("filter-city").value;
+
+      const filtered = alumniList.filter(m => {
+        const matchQ = m.name.toLowerCase().includes(q) || m.company.toLowerCase().includes(q) || m.city.toLowerCase().includes(q);
+        const matchInst = inst === "All" || m.institution === inst;
+        const matchDept = dept === "All" || m.department === dept;
+        const matchCity = city === "All" || m.city === city;
+        return matchQ && matchInst && matchDept && matchCity;
+      });
+
+      const grid = document.getElementById("directory-grid");
+      grid.innerHTML = filtered.map(m => `
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 hover:border-amber-400 transition flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl msgi-navy text-amber-400 font-extrabold flex items-center justify-center text-base">
+                  ${m.name.split(" ").map(n => n[0]).join("").slice(0,2)}
+                </div>
+                <div>
+                  <h3 class="font-bold text-slate-900 text-base leading-snug">${m.name}</h3>
+                  <p class="text-xs font-semibold text-amber-600">${m.institution} • ${m.department} '${String(m.batch).slice(-2)}</p>
+                </div>
+              </div>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${m.role === 'Alumni' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}">
+                ${m.role}
+              </span>
+            </div>
+            <div class="mt-4 space-y-1.5 text-xs text-slate-600">
+              <p><strong class="text-slate-800">Role/Org:</strong> ${m.company}</p>
+              <p><strong class="text-slate-800">Location:</strong> ${m.city}, ${m.country}</p>
+            </div>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+            ${m.mentor_available
+              ? `<span class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">✓ Mentor Available</span>`
+              : `<span class="text-[11px] text-slate-400">Community Member</span>`}
+            <button onclick="alert('Connection request sent to ${m.name}!')" class="text-xs font-bold text-msgi-navy hover:text-amber-600">
+              Connect &rarr;
+            </button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderWorldMap() {
+      const pinsGroup = document.getElementById("map-pins");
+      const cards = document.getElementById("chapter-cards");
+      pinsGroup.innerHTML = CHAPTERS.map(c => `
+        <g class="cursor-pointer" onclick="filterByChapter('${c.city}')">
+          <circle cx="${c.x}" cy="${c.y}" r="10" fill="#F59E0B" opacity="0.35" class="pin-pulse" />
+          <circle cx="${c.x}" cy="${c.y}" r="5" fill="#F59E0B" stroke="#FFFFFF" stroke-width="1.5" />
+          <text x="${c.x + 9}" y="${c.y + 4}" fill="#F8FAFC" font-size="11" font-weight="700">${c.city}</text>
+        </g>
+      `).join("");
+
+      cards.innerHTML = CHAPTERS.map(c => `
+        <button onclick="filterByChapter('${c.city}')" class="bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-xl p-3 text-left transition">
+          <div class="text-xs font-bold text-amber-400">${c.city}</div>
+          <div class="text-[11px] text-slate-300">${c.country}</div>
+          <div class="text-sm font-extrabold text-white mt-1">${c.count}</div>
+        </button>
+      `).join("");
+    }
+
+    function filterByChapter(city) {
+      document.getElementById("filter-city").value = city;
+      switchTab("directory");
+      renderDirectory();
+    }
+
+    function renderOpportunities() {
+      document.getElementById("opportunities-list").innerHTML = OPPORTUNITIES.map(o => `
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="text-[11px] font-bold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">${o.tag}</span>
+            <h3 class="font-bold text-slate-900 mt-1.5">${o.title}</h3>
+            <p class="text-xs text-slate-600 mt-0.5">${o.org} • Posted by <strong>${o.postedBy}</strong></p>
+          </div>
+          <button onclick="alert('Application & profile shared with ${o.postedBy}!')" class="msgi-navy text-white text-xs font-bold px-4 py-2.5 rounded-xl shrink-0">
+            Request Referral
+          </button>
+        </div>
+      `).join("");
+
+      document.getElementById("events-list").innerHTML = EVENTS.map(ev => `
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <div class="text-xs font-bold text-amber-600">${ev.date}</div>
+          <h4 class="font-bold text-slate-900 text-sm mt-0.5">${ev.title}</h4>
+          <p class="text-xs text-slate-500 mt-1">${ev.loc}</p>
+        </div>
+      `).join("");
+    }
+
+    function renderCommunityFeed() {
+      document.getElementById("feed-list").innerHTML = postsList.map(p => `
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <div>
+              <h4 class="font-bold text-slate-900 text-sm">${p.author_name}</h4>
+              <p class="text-xs text-slate-500">${p.author_meta} • ${p.created_at}</p>
+            </div>
+            <span class="text-[11px] font-bold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg">${p.category}</span>
+          </div>
+          <p class="text-sm text-slate-700 leading-relaxed my-3">${p.content}</p>
+          <button onclick="likePost(${p.id})" class="text-xs font-bold text-amber-600 hover:text-amber-700 bg-amber-50 px-3 py-1.5 rounded-lg">
+            👏 Applaud (${p.likes})
+          </button>
+        </div>
+      `).join("");
+    }
+
+    async function handleRegister(e) {
+      e.preventDefault();
+      const payload = {
+        name: document.getElementById("reg-name").value,
+        role: document.getElementById("reg-role").value,
+        institution: document.getElementById("reg-inst").value,
+        department: document.getElementById("reg-dept").value,
+        batch: parseInt(document.getElementById("reg-batch").value),
+        company: document.getElementById("reg-company").value,
+        city: document.getElementById("reg-city").value,
+        country: document.getElementById("reg-country").value,
+        mentor_available: document.getElementById("reg-mentor").checked
+      };
+
+      if (usingPythonBackend) {
+        const res = await fetch("/api/alumni", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const saved = await res.json();
+        alumniList.unshift(saved);
+      } else {
+        payload.id = Date.now();
+        alumniList.unshift(payload);
+        localStorage.setItem("msgi_alumni", JSON.stringify(alumniList));
+      }
+
+      closeModal();
+      e.target.reset();
+      renderAll();
+    }
+
+    async function submitPost() {
+      const author = document.getElementById("post-author").value.trim() || "MSGIan Member";
+      const category = document.getElementById("post-category").value;
+      const content = document.getElementById("post-content").value.trim();
+      if (!content) return;
+
+      const payload = { author_name: author, author_meta: "MSGI Community", category, content };
+
+      if (usingPythonBackend) {
+        const res = await fetch("/api/posts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const saved = await res.json();
+        postsList.unshift(saved);
+      } else {
+        postsList.unshift({ id: Date.now(), ...payload, likes: 1, created_at: "Just now" });
+        localStorage.setItem("msgi_posts", JSON.stringify(postsList));
+      }
+
+      document.getElementById("post-content").value = "";
+      renderCommunityFeed();
+    }
+
+    async function likePost(id) {
+      const post = postsList.find(p => p.id === id);
+      if (post) post.likes += 1;
+      if (usingPythonBackend) {
+        await fetch(`/api/posts/${id}/like`, { method: "POST" });
+      } else {
+        localStorage.setItem("msgi_posts", JSON.stringify(postsList));
+      }
+      renderCommunityFeed();
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll(".tab-panel").forEach(el => el.classList.add("hidden"));
+      document.getElementById(`tab-${tabName}`).classList.remove("hidden");
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.className = "tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition";
+      });
+      const activeBtn = document.getElementById(`nav-${tabName}`);
+      if (activeBtn) activeBtn.className = "tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold bg-amber-500 text-slate-950 transition";
+    }
+
+    function openModal() {
+      const m = document.getElementById("profile-modal");
+      m.classList.remove("hidden");
+      m.classList.add("flex");
+    }
+
+    function closeModal() {
+      const m = document.getElementById("profile-modal");
+      m.classList.add("hidden");
+      m.classList.remove("flex");
+    }
+
+    initApp();
+  </script>
+</body>
+</html>

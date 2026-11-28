@@ -171,7 +171,7 @@ def normalize_auth_id(auth_provider: str, auth_identifier: str) -> str:
         if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", val):
             raise HTTPException(
                 status_code=400,
-                detail="Enter a valid Apple ID email (e.g., name@icloud.com or name@apple.com)."
+                detail="Enter a valid Apple ID email (e.g., name@icloud.com)."
             )
         return val.lower()
     else:
@@ -403,11 +403,14 @@ HTML_APP = """<!DOCTYPE html>
     }
     .auth-header { text-align: center; margin-bottom: 18px; }
     .auth-logo {
-      width: 54px; height: 54px; border-radius: 15px;
-      background: var(--gold); color: var(--navy);
-      font-weight: 900; font-size: 21px;
+      width: 68px; height: 68px; border-radius: 18px;
+      background: linear-gradient(145deg, #0a1931 0%, #162e58 100%);
+      border: 2.5px solid var(--gold);
+      box-shadow: 0 10px 22px rgba(245, 166, 35, 0.28);
       display: inline-grid; place-items: center; margin-bottom: 10px;
+      overflow: hidden;
     }
+    .auth-logo img { width: 100%; height: 100%; object-fit: cover; }
     .auth-header h1 { font-size: 22px; color: var(--navy); font-weight: 800; }
     .auth-header p { font-size: 13px; color: var(--muted); margin-top: 4px; }
 
@@ -442,7 +445,11 @@ HTML_APP = """<!DOCTYPE html>
     .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 16px 16px 22px; }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
     .brand { display: flex; align-items: center; gap: 10px; }
-    .logo { width: 40px; height: 40px; border-radius: 10px; background: var(--gold); color: var(--navy); font-weight: 800; display: grid; place-items: center; font-size: 15px; }
+    .logo {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: #0a1931; border: 2px solid var(--gold);
+      display: grid; place-items: center; overflow: hidden;
+    }
     .brand-title { font-weight: 800; font-size: 16px; line-height: 1.1; }
     .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
     .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 11px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
@@ -523,7 +530,18 @@ HTML_APP = """<!DOCTYPE html>
   <div class="auth-screen" id="authScreen">
     <div class="auth-card">
       <div class="auth-header">
-        <div class="auth-logo">M1</div>
+        <div class="auth-logo">
+          <!-- Custom MSGI One Shield & Network Crest Logo -->
+          <svg width="56" height="56" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="2.5"/>
+            <circle cx="32" cy="14" r="2.5" fill="#F5A623"/>
+            <circle cx="17" cy="21" r="2" fill="#38BDF8"/>
+            <circle cx="47" cy="21" r="2" fill="#38BDF8"/>
+            <path d="M17 21L32 14L47 21" stroke="#38BDF8" stroke-width="1.2" stroke-opacity="0.7"/>
+            <text x="32" y="40" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="19" letter-spacing="-0.5">M1</text>
+            <text x="32" y="50" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="6.5" letter-spacing="1.4">MSGI ONE</text>
+          </svg>
+        </div>
         <h1>Welcome to MSGI One</h1>
         <p>Sign in or create your verified MSEC • MSSM • MCW account</p>
       </div>
@@ -550,7 +568,7 @@ HTML_APP = """<!DOCTYPE html>
 
       <!-- SIGN IN FORM ("I Already Have an Account") -->
       <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
-        <input id="loginId" placeholder="Enter your Gmail (e.g., siva@gmail.com)" required />
+        <input id="loginId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
         <input id="loginPassword" type="password" placeholder="Enter your Password" required />
         <div class="error-msg" id="loginError"></div>
         <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
@@ -558,9 +576,9 @@ HTML_APP = """<!DOCTYPE html>
 
       <!-- CREATE ACCOUNT FORM -->
       <form class="form-grid hidden" id="registerForm" onsubmit="handleRegister(event)">
-        <input id="regId" placeholder="Enter your Gmail (e.g., siva@gmail.com)" required />
+        <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
         <input id="regPassword" type="password" placeholder="Create a Password (min 4 chars)" required minlength="4" />
-        <input id="regName" placeholder="Full Name (e.g., Siva)" required />
+        <input id="regName" placeholder="Full Name (e.g., Arjun Kumar)" required />
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <select id="regInst">
             <option value="MSEC">MSEC</option>
@@ -600,7 +618,13 @@ HTML_APP = """<!DOCTYPE html>
     <header class="hero">
       <div class="topbar">
         <div class="brand">
-          <div class="logo">M1</div>
+          <div class="logo">
+            <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="3"/>
+              <circle cx="32" cy="14" r="3" fill="#38BDF8"/>
+              <text x="32" y="42" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="22">M1</text>
+            </svg>
+          </div>
           <div>
             <div class="brand-title">MSGI One</div>
             <div style="font-size:10px;color:#86efac;">● Live Verified Session</div>
@@ -822,9 +846,9 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('provGitHub').classList.toggle('selected', provider === 'GitHub');
       document.getElementById('provApple').classList.toggle('selected', provider === 'Apple ID');
 
-      let placeholder = 'Enter your Gmail (e.g., siva@gmail.com)';
-      if (provider === 'GitHub') placeholder = 'Enter GitHub username or link (e.g., Sivaprakash2603)';
-      if (provider === 'Apple ID') placeholder = 'Enter your Apple ID email (e.g., name@icloud.com)';
+      let placeholder = 'Enter your Gmail (e.g., arjun.kumar@gmail.com)';
+      if (provider === 'GitHub') placeholder = 'Enter GitHub username or link (e.g., arjunkumar-dev)';
+      if (provider === 'Apple ID') placeholder = 'Enter your Apple ID email (e.g., arjun@icloud.com)';
 
       document.getElementById('loginId').placeholder = placeholder;
       document.getElementById('regId').placeholder = placeholder;
@@ -1284,7 +1308,6 @@ HTML_APP = """<!DOCTYPE html>
       collabs = await cRes.json();
       posts = await pRes.json();
 
-      // Verify current user still exists in DB (in case DB restarted)
       const freshMe = members.find(m => m.id === currentUser.id);
       if (!freshMe) {
         logoutUser();
@@ -1358,7 +1381,6 @@ HTML_APP = """<!DOCTYPE html>
       await refreshAll();
     }
 
-    // Boot: load cities for registration autocomplete & check saved session
     loadCityOptions();
     const savedSession = localStorage.getItem('msgi_logged_user');
     if (savedSession) {

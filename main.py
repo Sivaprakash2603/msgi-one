@@ -3,6 +3,7 @@ import urllib.request
 import urllib.parse
 import json
 import re
+import hashlib
 from datetime import datetime
 from typing import Optional
 from fastapi import FastAPI, HTTPException
@@ -10,7 +11,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-app = FastAPI(title="MSGI One Unified Live Platform")
+app = FastAPI(title="MSGI One Auth + Live Network Platform")
 
 app.add_middleware(
     CORSMiddleware,
@@ -19,7 +20,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DB_PATH = "msgi_one_verified_live.db"
+DB_PATH = "msgi_one_auth_live.db"
 
 CITY_COORDS = {
     # India - Tamil Nadu & South India (25)
@@ -141,17 +142,20 @@ CITY_COORDS = {
 }
 
 
-def validate_proof(proof_type: str, proof_value: str) -> str:
-    val = proof_value.strip()
-    if proof_type == "Gmail":
+def hash_password(pw: str) -> str:
+    return hashlib.sha256(("msgi_salt_2026_" + pw.strip()).encode()).hexdigest()
+
+
+def normalize_auth_id(auth_provider: str, auth_identifier: str) -> str:
+    val = auth_identifier.strip()
+    if auth_provider == "Gmail":
         if not re.match(r"^[a-zA-Z0-9._%+-]+@(gmail\.com|msec\.edu\.in)$", val, re.IGNORECASE):
             raise HTTPException(
                 status_code=400,
-                detail="Please enter a valid @gmail.com or @msec.edu.in address as proof."
+                detail="Enter a valid @gmail.com or @msec.edu.in email address."
             )
         return val.lower()
-    elif proof_type == "GitHub":
-        # Accept either full URL (https://github.com/user) or username
+    elif auth_provider == "GitHub":
         cleaned = val.replace("https://", "").replace("http://", "").replace("www.", "")
         if cleaned.lower().startswith("github.com/"):
             username = cleaned.split("/", 1)[1].strip("/")
@@ -160,11 +164,18 @@ def validate_proof(proof_type: str, proof_value: str) -> str:
         if not re.match(r"^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$", username):
             raise HTTPException(
                 status_code=400,
-                detail="Please enter a valid GitHub username or https://github.com/username link."
+                detail="Enter a valid GitHub username or https://github.com/username link."
             )
         return f"https://github.com/{username}"
+    elif auth_provider == "Apple ID":
+        if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", val):
+            raise HTTPException(
+                status_code=400,
+                detail="Enter a valid Apple ID email (e.g., name@icloud.com or name@apple.com)."
+            )
+        return val.lower()
     else:
-        raise HTTPException(status_code=400, detail="Proof type must be Gmail or GitHub.")
+        raise HTTPException(status_code=400, detail="Choose Gmail, GitHub, or Apple ID.")
 
 
 def resolve_coords(city_text: str):
@@ -212,8 +223,27 @@ def init_db():
             mentor_available INTEGER DEFAULT 0,
             lat REAL NOT NULL,
             lng REAL NOT NULL,
-            proof_type TEXT NOT NULL,
-            proof_value TEXT NOT NULL,
+            auth_provider TEXT NOT NULL,
+            auth_identifier TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS connections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sender_id INTEGER NOT NULL,
+            receiver_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS private_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sender_id INTEGER NOT NULL,
+            receiver_id INTEGER NOT NULL,
+            text TEXT NOT NULL,
             created_at TEXT NOT NULL
         )
     """)
@@ -227,15 +257,6 @@ def init_db():
             posted_by TEXT NOT NULL,
             proof_contact TEXT NOT NULL,
             apply_info TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sender_name TEXT NOT NULL,
-            recipient_name TEXT NOT NULL,
-            text TEXT NOT NULL,
             created_at TEXT NOT NULL
         )
     """)
@@ -267,7 +288,7 @@ def init_db():
 init_db()
 
 
-class MemberCreate(BaseModel):
+class RegisterPayload(BaseModel):
     name: str
     institution: str
     department: str
@@ -276,8 +297,30 @@ class MemberCreate(BaseModel):
     role_org: str
     city: str
     mentor_available: bool = False
-    proof_type: str
-    proof_value: str
+    auth_provider: str
+    auth_identifier: str
+    password: str
+
+
+class LoginPayload(BaseModel):
+    auth_provider: str
+    auth_identifier: str
+    password: str
+
+
+class ConnectRequestCreate(BaseModel):
+    sender_id: int
+    receiver_id: int
+
+
+class ConnectAction(BaseModel):
+    action: str
+
+
+class PrivateMessageCreate(BaseModel):
+    sender_id: int
+    receiver_id: int
+    text: str
 
 
 class JobCreate(BaseModel):
@@ -288,12 +331,6 @@ class JobCreate(BaseModel):
     posted_by: str
     proof_contact: str
     apply_info: str
-
-
-class MessageCreate(BaseModel):
-    sender_name: str
-    recipient_name: Optional[str] = "Everyone"
-    text: str
 
 
 class CollabCreate(BaseModel):
@@ -311,12 +348,27 @@ class PostCreate(BaseModel):
     content: str
 
 
+def sanitize_member(row) -> dict:
+    d = dict(row)
+    d.pop("password_hash", None)
+    return d
+
+
+def are_connected(conn, user_a: int, user_b: int) -> bool:
+    row = conn.execute("""
+        SELECT id FROM connections
+        WHERE status = 'accepted'
+          AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+    """, (user_a, user_b, user_b, user_a)).fetchone()
+    return row is not None
+
+
 HTML_APP = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MSGI One — Verified Alumni Network, Map, Jobs & Chat</title>
+  <title>MSGI One — Sign In or Create Account</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -330,22 +382,77 @@ HTML_APP = """<!DOCTYPE html>
       --green: #16a34a;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); padding-bottom: 84px; }
+    body { background: var(--bg); color: var(--text); }
 
-    .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 16px 16px 24px; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+    /* AUTHENTICATION GATE SCREEN */
+    .auth-screen {
+      min-height: 100vh;
+      background: linear-gradient(160deg, #061021 0%, #0d2244 55%, #132f5e 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .auth-card {
+      background: #fff;
+      width: 100%;
+      max-width: 440px;
+      border-radius: 22px;
+      padding: 24px 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    .auth-header { text-align: center; margin-bottom: 18px; }
+    .auth-logo {
+      width: 54px; height: 54px; border-radius: 15px;
+      background: var(--gold); color: var(--navy);
+      font-weight: 900; font-size: 21px;
+      display: inline-grid; place-items: center; margin-bottom: 10px;
+    }
+    .auth-header h1 { font-size: 22px; color: var(--navy); font-weight: 800; }
+    .auth-header p { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+    .auth-tabs {
+      display: grid; grid-template-columns: 1fr 1fr;
+      background: #eef2f8; border-radius: 12px; padding: 4px; margin-bottom: 16px;
+    }
+    .auth-tab {
+      border: none; background: none; padding: 10px 6px;
+      font-size: 12.5px; font-weight: 800; color: var(--muted);
+      border-radius: 9px; cursor: pointer;
+    }
+    .auth-tab.active { background: #fff; color: var(--navy); box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+
+    .provider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .provider-btn {
+      border: 1.5px solid #cbd5e1; background: #fff; border-radius: 12px;
+      padding: 10px 6px; font-size: 12px; font-weight: 800; color: var(--navy);
+      cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    }
+    .provider-btn.selected { border-color: var(--navy); background: #fef3c7; }
+    .provider-icon { font-size: 16px; }
+
+    .form-grid { display: grid; gap: 10px; }
+    input, select, textarea { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid #d8e0ec; font-size: 14px; background: #fff; color: var(--text); }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
+    .btn-primary { width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--gold); color: var(--navy); font-weight: 800; font-size: 14px; cursor: pointer; margin-top: 4px; }
+    .error-msg { color: #dc2626; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
+
+    /* MAIN APP AFTER LOGIN */
+    .app-shell { padding-bottom: 84px; }
+    .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 16px 16px 22px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
     .brand { display: flex; align-items: center; gap: 10px; }
     .logo { width: 40px; height: 40px; border-radius: 10px; background: var(--gold); color: var(--navy); font-weight: 800; display: grid; place-items: center; font-size: 15px; }
     .brand-title { font-weight: 800; font-size: 16px; line-height: 1.1; }
-    .status-pill { background: rgba(22, 163, 74, 0.2); border: 1px solid rgba(74, 222, 128, 0.4); color: #86efac; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
     .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 11px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
 
-    .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; padding: 4px 9px; border-radius: 999px; margin-bottom: 10px; }
-    .hero h1 { font-size: 22px; line-height: 1.25; margin-bottom: 8px; }
-    .hero p { color: #cbd5e1; font-size: 13px; line-height: 1.45; margin-bottom: 16px; }
+    .user-banner { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; padding: 4px 9px; border-radius: 999px; margin-bottom: 9px; }
+    .hero h1 { font-size: 20px; line-height: 1.25; margin-bottom: 8px; }
 
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .stat-box { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 12px 6px; text-align: center; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+    .stat-box { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 11px 6px; text-align: center; }
     .stat-num { font-size: 20px; font-weight: 800; color: var(--gold); }
     .stat-num.green { color: #4ade80; }
     .stat-num.blue { color: #38bdf8; }
@@ -353,9 +460,6 @@ HTML_APP = """<!DOCTYPE html>
 
     .container { max-width: 960px; margin: 0 auto; padding: 14px; }
     .filter-card { background: #fff; border-radius: 14px; padding: 12px; box-shadow: 0 4px 14px rgba(10, 25, 49, 0.06); display: grid; gap: 9px; margin-bottom: 14px; }
-    input, select, textarea { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid #d8e0ec; font-size: 14px; background: #fff; color: var(--text); }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
-
     .grid { display: grid; gap: 11px; }
     .card { background: #fff; border-radius: 14px; padding: 15px; box-shadow: 0 4px 12px rgba(10, 25, 49, 0.05); border: 1px solid #e6ecf5; }
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
@@ -368,37 +472,42 @@ HTML_APP = """<!DOCTYPE html>
     .role-pill.job { background: #dcfce7; color: #166534; }
     .proof-badge { display: inline-flex; align-items: center; gap: 5px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 8px; text-decoration: none; margin-top: 6px; }
     .proof-badge.github { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+    .proof-badge.apple { background: #1e293b; color: #fff; border-color: #0f172a; }
     .meta { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
     .meta strong { color: var(--text); }
     .card-footer { margin-top: 11px; padding-top: 9px; border-top: 1px solid #eef2f8; display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; }
     .mentor-tag { color: var(--green); font-weight: 700; }
-    .connect-btn { background: var(--navy); color: #fff; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+
+    .connect-btn { background: var(--navy); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .connect-btn.pending { background: #e2e8f0; color: #475569; cursor: default; }
+    .connect-btn.accepted { background: var(--green); color: #fff; }
+    .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
 
     #worldMap { width: 100%; height: 430px; border-radius: 14px; border: 2px solid #dbe4f0; z-index: 1; }
     .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }
 
-    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 460px; }
+    .chat-layout { display: grid; gap: 11px; }
+    .chat-contacts { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .contact-chip { background: #fff; border: 1px solid #cbd5e1; border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; white-space: nowrap; }
+    .contact-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 420px; }
     .chat-header { background: var(--navy); color: #fff; padding: 11px 14px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
     .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; background: #f8fafc; }
     .msg-bubble { max-width: 82%; padding: 9px 12px; border-radius: 13px; font-size: 13px; line-height: 1.4; background: #fff; border: 1px solid #e2e8f0; align-self: flex-start; }
     .msg-bubble.mine { background: #fef3c7; border-color: #fcd34d; align-self: flex-end; }
     .msg-meta { font-size: 11px; font-weight: 700; color: var(--navy); margin-bottom: 3px; }
-    .msg-to { color: var(--gold-dark); font-weight: 700; }
-    .chat-compose { padding: 10px; background: #fff; border-top: 1px solid #e2e8f0; display: grid; gap: 7px; }
-    .chat-row { display: flex; gap: 7px; }
+    .chat-compose { padding: 10px; background: #fff; border-top: 1px solid #e2e8f0; display: flex; gap: 7px; }
 
     .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(6, 1fr); padding: 7px 2px; z-index: 999; }
-    .nav-btn { background: none; border: none; padding: 8px 2px; font-size: 10.5px; font-weight: 700; color: var(--muted); cursor: pointer; border-radius: 9px; }
+    .nav-btn { position: relative; background: none; border: none; padding: 8px 2px; font-size: 10.5px; font-weight: 700; color: var(--muted); cursor: pointer; border-radius: 9px; }
     .nav-btn.active { color: var(--navy); background: #fef3c7; }
+    .badge-dot { background: #dc2626; color: #fff; font-size: 9px; padding: 1px 5px; border-radius: 999px; margin-left: 2px; }
 
     .modal-backdrop { position: fixed; inset: 0; background: rgba(7, 19, 38, 0.72); display: none; place-items: center; padding: 16px; z-index: 2000; }
     .modal-backdrop.open { display: grid; }
     .modal { background: #fff; width: 100%; max-width: 440px; border-radius: 16px; padding: 18px; max-height: 90vh; overflow-y: auto; }
     .modal h2 { font-size: 17px; margin-bottom: 11px; color: var(--navy); }
-    .proof-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px; display: grid; gap: 8px; }
-    .proof-label { font-size: 12px; font-weight: 700; color: var(--navy); }
-    .error-msg { color: #dc2626; font-size: 12px; font-weight: 700; display: none; }
-    .form-grid { display: grid; gap: 9px; }
     .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .checkbox-row input { width: auto; }
     .modal-actions { display: flex; gap: 9px; margin-top: 13px; }
@@ -410,181 +519,220 @@ HTML_APP = """<!DOCTYPE html>
 </head>
 <body>
 
-  <header class="hero">
-    <div class="topbar">
-      <div class="brand">
-        <div class="logo">M1</div>
-        <div>
-          <div class="brand-title">MSGI One</div>
-          <div style="font-size:10px;color:#94a3b8;">Gmail & GitHub Verified</div>
-        </div>
+  <!-- 1. SIGN IN / CREATE ACCOUNT GATE SCREEN -->
+  <div class="auth-screen" id="authScreen">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-logo">M1</div>
+        <h1>Welcome to MSGI One</h1>
+        <p>Sign in or create your verified MSEC • MSSM • MCW account</p>
       </div>
-      <div class="status-pill">● Live DB Sync</div>
-      <button class="btn-gold" onclick="openModal('memberModal')">+ Add Profile</button>
-    </div>
 
-    <div class="eyebrow">MSEC • MSSM • MCW VERIFIED NETWORK</div>
-    <h1>Bringing Every MSGIan Together Across Batches & Borders.</h1>
-    <p>100% live profiles verified with Gmail or GitHub proof across 105 global cities, real-time map, jobs, and live chat.</p>
-
-    <div class="stats">
-      <div class="stat-box">
-        <div class="stat-num" id="statMembers">0</div>
-        <div class="stat-label">Verified MSGIans</div>
+      <div class="auth-tabs">
+        <button class="auth-tab active" id="tabBtnSignIn" onclick="switchAuthMode('signin')">I Already Have an Account</button>
+        <button class="auth-tab" id="tabBtnRegister" onclick="switchAuthMode('register')">Create New Account</button>
       </div>
-      <div class="stat-box">
-        <div class="stat-num green" id="statJobs">0</div>
-        <div class="stat-label">Live Jobs</div>
+
+      <div class="provider-grid">
+        <button type="button" class="provider-btn selected" id="provGmail" onclick="selectProvider('Gmail')">
+          <span class="provider-icon">✉️</span>
+          <span>Gmail</span>
+        </button>
+        <button type="button" class="provider-btn" id="provGitHub" onclick="selectProvider('GitHub')">
+          <span class="provider-icon">💻</span>
+          <span>GitHub</span>
+        </button>
+        <button type="button" class="provider-btn" id="provApple" onclick="selectProvider('Apple ID')">
+          <span class="provider-icon"></span>
+          <span>Apple ID</span>
+        </button>
       </div>
-      <div class="stat-box">
-        <div class="stat-num blue" id="statCities">0</div>
-        <div class="stat-label">Global Hubs</div>
-      </div>
-    </div>
-  </header>
 
-  <main class="container">
-    <!-- DIRECTORY TAB -->
-    <section id="tab-directory">
-      <div class="filter-card">
-        <input type="text" id="searchInput" placeholder="Search name, company, city, GitHub..." oninput="renderDirectory()" />
-        <select id="instFilter" onchange="renderDirectory()">
-          <option value="">All Institutions (MSEC, MSSM, MCW)</option>
-          <option value="MSEC">MSEC (Engineering)</option>
-          <option value="MSSM">MSSM (Management)</option>
-          <option value="MCW">MCW (Arts & Science)</option>
-        </select>
-        <select id="deptFilter" onchange="renderDirectory()">
-          <option value="">All Departments</option>
-          <option value="IT">Information Technology (IT)</option>
-          <option value="CSE">Computer Science (CSE)</option>
-          <option value="ECE">Electronics (ECE)</option>
-          <option value="EEE">Electrical (EEE)</option>
-          <option value="MECH">Mechanical (MECH)</option>
-          <option value="MBA">MBA / Management</option>
-        </select>
-        <select id="cityFilter" onchange="renderDirectory()">
-          <option value="">All Global Cities (105 Hubs)</option>
-        </select>
-      </div>
-      <div class="grid" id="directoryList"></div>
-    </section>
+      <!-- SIGN IN FORM ("I Already Have an Account") -->
+      <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
+        <input id="loginId" placeholder="Enter your Gmail (e.g., siva@gmail.com)" required />
+        <input id="loginPassword" type="password" placeholder="Enter your Password" required />
+        <div class="error-msg" id="loginError"></div>
+        <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
+      </form>
 
-    <!-- REAL-TIME WORLD MAP TAB -->
-    <section id="tab-map" class="hidden">
-      <div class="banner">
-        <span><strong>Real-Time World Map</strong> — Verified member pins</span>
-        <button class="btn-gold" onclick="refreshAll()">↻ Sync Map</button>
-      </div>
-      <div id="worldMap"></div>
-    </section>
-
-    <!-- LIVE JOBS TAB -->
-    <section id="tab-jobs" class="hidden">
-      <div class="banner">
-        <span><strong>Live Jobs & Referrals</strong></span>
-        <button class="btn-gold" onclick="openModal('jobModal')">+ Post Job</button>
-      </div>
-      <div class="grid" id="jobsList"></div>
-    </section>
-
-    <!-- LIVE TEXTING / CHAT TAB -->
-    <section id="tab-chat" class="hidden">
-      <div class="chat-box">
-        <div class="chat-header">
-          <span><strong>MSGI Live Text</strong> (Auto-sync 3s)</span>
-          <span id="chatRecipientBadge" style="color:#ffd166;font-weight:700;">To: Everyone</span>
-        </div>
-        <div class="chat-messages" id="chatMessages"></div>
-        <form class="chat-compose" onsubmit="sendChat(event)">
-          <div class="chat-row">
-            <input id="chatSender" placeholder="Your Name" required style="flex:1;" />
-            <input id="chatRecipient" placeholder="To (Everyone or Name)" value="Everyone" oninput="updateRecipientLabel()" style="flex:1;" />
-          </div>
-          <div class="chat-row">
-            <input id="chatInput" placeholder="Type a live message..." required style="flex:1;" />
-            <button type="submit" class="btn-gold" style="padding:0 16px;">Send</button>
-          </div>
-        </form>
-      </div>
-    </section>
-
-    <!-- COLLABORATE TAB -->
-    <section id="tab-collaborate" class="hidden">
-      <div class="banner">
-        <span><strong>Build & Research Projects</strong></span>
-        <button class="btn-gold" onclick="openModal('collabModal')">+ Post Project</button>
-      </div>
-      <div class="grid" id="collabList"></div>
-    </section>
-
-    <!-- FEED TAB -->
-    <section id="tab-feed" class="hidden">
-      <div class="banner">
-        <span><strong>Community Feed & Updates</strong></span>
-        <button class="btn-gold" onclick="openModal('postModal')">+ Share Update</button>
-      </div>
-      <div class="grid" id="feedList"></div>
-    </section>
-  </main>
-
-  <!-- BOTTOM NAVIGATION -->
-  <nav class="bottom-nav">
-    <button class="nav-btn active" id="nav-directory" onclick="switchTab('directory')">Directory</button>
-    <button class="nav-btn" id="nav-map" onclick="switchTab('map')">Map</button>
-    <button class="nav-btn" id="nav-jobs" onclick="switchTab('jobs')">Jobs</button>
-    <button class="nav-btn" id="nav-chat" onclick="switchTab('chat')">Text</button>
-    <button class="nav-btn" id="nav-collaborate" onclick="switchTab('collaborate')">Build</button>
-    <button class="nav-btn" id="nav-feed" onclick="switchTab('feed')">Feed</button>
-  </nav>
-
-  <!-- ADD PROFILE MODAL WITH GMAIL OR GITHUB PROOF -->
-  <div class="modal-backdrop" id="memberModal">
-    <div class="modal">
-      <h2>Add Verified Live Profile</h2>
-      <form class="form-grid" onsubmit="saveMember(event)">
-        <input id="mName" placeholder="Full Name" required />
-        <select id="mInst">
-          <option value="MSEC">MSEC (Engineering)</option>
-          <option value="MSSM">MSSM (Management)</option>
-          <option value="MCW">MCW (Arts & Science)</option>
-        </select>
-        <select id="mDept">
-          <option value="IT">IT</option>
-          <option value="CSE">CSE</option>
-          <option value="ECE">ECE</option>
-          <option value="EEE">EEE</option>
-          <option value="MECH">MECH</option>
-          <option value="MBA">MBA</option>
-        </select>
-        <input id="mBatch" placeholder="Batch Year (e.g., '30 or '22)" required />
-        <select id="mType">
-          <option value="Student">Student</option>
-          <option value="Alumni">Alumni</option>
-        </select>
-        <input id="mRole" placeholder="Role / Company (e.g., B.Tech IT or Zoho)" required />
-        <input id="mCity" list="citySuggestions" placeholder="Select or type any city (e.g., Chennai, India)" required />
-        <datalist id="citySuggestions"></datalist>
-
-        <div class="proof-box">
-          <div class="proof-label">Identity Proof Required (Gmail or GitHub)</div>
-          <select id="mProofType" onchange="updateProofPlaceholder()">
-            <option value="Gmail">Verify with Gmail (@gmail.com)</option>
-            <option value="GitHub">Verify with GitHub Profile</option>
+      <!-- CREATE ACCOUNT FORM -->
+      <form class="form-grid hidden" id="registerForm" onsubmit="handleRegister(event)">
+        <input id="regId" placeholder="Enter your Gmail (e.g., siva@gmail.com)" required />
+        <input id="regPassword" type="password" placeholder="Create a Password (min 4 chars)" required minlength="4" />
+        <input id="regName" placeholder="Full Name (e.g., Siva)" required />
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <select id="regInst">
+            <option value="MSEC">MSEC</option>
+            <option value="MSSM">MSSM</option>
+            <option value="MCW">MCW</option>
           </select>
-          <input id="mProofValue" placeholder="Enter your Gmail (e.g., siva@gmail.com)" required />
-          <div class="error-msg" id="memberError"></div>
+          <select id="regDept">
+            <option value="IT">IT</option>
+            <option value="CSE">CSE</option>
+            <option value="ECE">ECE</option>
+            <option value="EEE">EEE</option>
+            <option value="MECH">MECH</option>
+            <option value="MBA">MBA</option>
+          </select>
         </div>
-
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <input id="regBatch" placeholder="Batch (e.g., '30)" required />
+          <select id="regType">
+            <option value="Student">Student</option>
+            <option value="Alumni">Alumni</option>
+          </select>
+        </div>
+        <input id="regRole" placeholder="Role / Company (e.g., B.Tech IT or Zoho)" required />
+        <input id="regCity" list="citySuggestions" placeholder="Select or type City (105 Global Hubs)" required />
+        <datalist id="citySuggestions"></datalist>
         <label class="checkbox-row">
-          <input type="checkbox" id="mMentor" /> Available for Mentorship / Referrals
+          <input type="checkbox" id="regMentor" /> Available for Mentorship / Referrals
         </label>
-        <div class="modal-actions">
-          <button type="button" class="btn-cancel" onclick="closeModal('memberModal')">Cancel</button>
-          <button type="submit" class="btn-save">Verify & Save Profile</button>
-        </div>
+        <div class="error-msg" id="registerError"></div>
+        <button type="submit" class="btn-primary">Verify & Create Account →</button>
       </form>
     </div>
+  </div>
+
+  <!-- 2. MAIN APP SHELL (SHOWN AFTER SIGN IN) -->
+  <div class="app-shell hidden" id="appShell">
+    <header class="hero">
+      <div class="topbar">
+        <div class="brand">
+          <div class="logo">M1</div>
+          <div>
+            <div class="brand-title">MSGI One</div>
+            <div style="font-size:10px;color:#86efac;">● Live Verified Session</div>
+          </div>
+        </div>
+        <button class="btn-logout" onclick="logoutUser()">Logout ↪</button>
+      </div>
+
+      <div class="user-banner">
+        <div>
+          <strong id="loggedUserName">Member</strong>
+          <div id="loggedUserSub" style="font-size:11px;color:#cbd5e1;">Verified Account</div>
+        </div>
+        <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;" id="loggedUserBadge">Gmail</span>
+      </div>
+
+      <div class="eyebrow">MSEC • MSSM • MCW UNIFIED NETWORK</div>
+      <h1>Connect, Accept & Chat Privately 1-to-1.</h1>
+
+      <div class="stats">
+        <div class="stat-box">
+          <div class="stat-num" id="statMembers">0</div>
+          <div class="stat-label">Verified MSGIans</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num green" id="statConnected">0</div>
+          <div class="stat-label">My Connections</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num blue" id="statCities">0</div>
+          <div class="stat-label">Global Hubs</div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- DIRECTORY TAB -->
+      <section id="tab-directory">
+        <div class="filter-card">
+          <input type="text" id="searchInput" placeholder="Search name, company, city, GitHub, Apple ID..." oninput="renderDirectory()" />
+          <select id="instFilter" onchange="renderDirectory()">
+            <option value="">All Institutions (MSEC, MSSM, MCW)</option>
+            <option value="MSEC">MSEC (Engineering)</option>
+            <option value="MSSM">MSSM (Management)</option>
+            <option value="MCW">MCW (Arts & Science)</option>
+          </select>
+          <select id="deptFilter" onchange="renderDirectory()">
+            <option value="">All Departments</option>
+            <option value="IT">Information Technology (IT)</option>
+            <option value="CSE">Computer Science (CSE)</option>
+            <option value="ECE">Electronics (ECE)</option>
+            <option value="EEE">Electrical (EEE)</option>
+            <option value="MECH">Mechanical (MECH)</option>
+            <option value="MBA">MBA / Management</option>
+          </select>
+          <select id="cityFilter" onchange="renderDirectory()">
+            <option value="">All Global Cities (105 Hubs)</option>
+          </select>
+        </div>
+        <div class="grid" id="directoryList"></div>
+      </section>
+
+      <!-- CONNECTION REQUESTS TAB -->
+      <section id="tab-requests" class="hidden">
+        <div class="banner">
+          <span><strong>Incoming & Sent Connection Requests</strong></span>
+          <button class="btn-gold" onclick="refreshAll()">↻ Refresh</button>
+        </div>
+        <div class="grid" id="requestsList"></div>
+      </section>
+
+      <!-- PRIVATE 1-TO-1 CHAT TAB -->
+      <section id="tab-chat" class="hidden">
+        <div class="chat-layout">
+          <div class="banner" style="margin-bottom:0;">
+            <span><strong>Private 1-to-1 Chat</strong> (Unlocked after Accept)</span>
+          </div>
+          <div class="chat-contacts" id="chatContacts"></div>
+          <div class="chat-box">
+            <div class="chat-header">
+              <span id="privateChatTitle">Select an accepted connection above</span>
+              <span style="color:#86efac;font-size:11px;">🔒 1-to-1 Private</span>
+            </div>
+            <div class="chat-messages" id="chatMessages"></div>
+            <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
+              <input id="chatInput" placeholder="Write a private message..." required disabled />
+              <button type="submit" id="chatSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- REAL-TIME WORLD MAP TAB -->
+      <section id="tab-map" class="hidden">
+        <div class="banner">
+          <span><strong>Real-Time World Map</strong> — Verified member pins</span>
+          <button class="btn-gold" onclick="refreshAll()">↻ Sync Map</button>
+        </div>
+        <div id="worldMap"></div>
+      </section>
+
+      <!-- LIVE JOBS TAB -->
+      <section id="tab-jobs" class="hidden">
+        <div class="banner">
+          <span><strong>Live Jobs & Referrals</strong></span>
+          <button class="btn-gold" onclick="openModal('jobModal')">+ Post Job</button>
+        </div>
+        <div class="grid" id="jobsList"></div>
+      </section>
+
+      <!-- BUILD & FEED TAB -->
+      <section id="tab-build" class="hidden">
+        <div class="banner">
+          <span><strong>Build Projects & Campus Feed</strong></span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-gold" onclick="openModal('collabModal')">+ Project</button>
+            <button class="btn-gold" onclick="openModal('postModal')">+ Update</button>
+          </div>
+        </div>
+        <div class="grid" id="buildFeedList"></div>
+      </section>
+    </main>
+
+    <!-- BOTTOM NAVIGATION -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" id="nav-directory" onclick="switchTab('directory')">Directory</button>
+      <button class="nav-btn" id="nav-requests" onclick="switchTab('requests')">Requests<span class="badge-dot hidden" id="reqBadge">0</span></button>
+      <button class="nav-btn" id="nav-chat" onclick="switchTab('chat')">1-to-1 Chat</button>
+      <button class="nav-btn" id="nav-map" onclick="switchTab('map')">Map</button>
+      <button class="nav-btn" id="nav-jobs" onclick="switchTab('jobs')">Jobs</button>
+      <button class="nav-btn" id="nav-build" onclick="switchTab('build')">Build</button>
+    </nav>
   </div>
 
   <!-- ADD JOB MODAL -->
@@ -594,14 +742,12 @@ HTML_APP = """<!DOCTYPE html>
       <form class="form-grid" onsubmit="saveJob(event)">
         <input id="jTitle" placeholder="Job Role (e.g., Python Backend Intern)" required />
         <input id="jCompany" placeholder="Company Name" required />
-        <input id="jLocation" list="citySuggestions" placeholder="Location (e.g., Chennai, India or Remote)" required />
+        <input id="jLocation" list="citySuggestions" placeholder="Location (e.g., Chennai, India)" required />
         <select id="jType">
           <option value="Full-Time">Full-Time</option>
           <option value="Internship">Internship</option>
           <option value="Alumni Referral">Alumni Referral</option>
         </select>
-        <input id="jPostedBy" placeholder="Posted By (Your Name & Batch)" required />
-        <input id="jProof" placeholder="Your Gmail or GitHub Proof (e.g., name@gmail.com)" required />
         <input id="jApply" placeholder="Apply Link or Instructions" required />
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('jobModal')">Cancel</button>
@@ -617,12 +763,6 @@ HTML_APP = """<!DOCTYPE html>
       <h2>Post Collaboration Project</h2>
       <form class="form-grid" onsubmit="saveCollab(event)">
         <input id="cTitle" placeholder="Project Title" required />
-        <input id="cOwner" placeholder="Your Name" required />
-        <select id="cInst">
-          <option value="MSEC">MSEC</option>
-          <option value="MSSM">MSSM</option>
-          <option value="MCW">MCW</option>
-        </select>
         <input id="cCat" placeholder="Category (e.g., IoT / AI / Web)" required />
         <textarea id="cDesc" rows="3" placeholder="Project details..." required></textarea>
         <input id="cSkills" placeholder="Skills needed (e.g., Python, C)" required />
@@ -639,7 +779,6 @@ HTML_APP = """<!DOCTYPE html>
     <div class="modal">
       <h2>Share Community Update</h2>
       <form class="form-grid" onsubmit="savePost(event)">
-        <input id="pAuthor" placeholder="Your Name & Batch" required />
         <select id="pBadge">
           <option value="Community Update">Community Update</option>
           <option value="Referral Alert">Referral Alert</option>
@@ -655,69 +794,203 @@ HTML_APP = """<!DOCTYPE html>
   </div>
 
   <script>
+    let selectedProvider = 'Gmail';
+    let currentUser = null;
     let members = [];
+    let connections = [];
+    let privateMessages = [];
     let jobs = [];
-    let messages = [];
     let collabs = [];
     let posts = [];
+    let activePeerId = 0;
     let map = null;
     let markersLayer = null;
 
-    const savedName = localStorage.getItem('msgi_sender_name');
-    if (savedName) document.getElementById('chatSender').value = savedName;
-
-    function openModal(id) {
-      document.getElementById('memberError').style.display = 'none';
-      document.getElementById(id).classList.add('open');
+    function switchAuthMode(mode) {
+      const isSignIn = mode === 'signin';
+      document.getElementById('tabBtnSignIn').classList.toggle('active', isSignIn);
+      document.getElementById('tabBtnRegister').classList.toggle('active', !isSignIn);
+      document.getElementById('signInForm').classList.toggle('hidden', !isSignIn);
+      document.getElementById('registerForm').classList.toggle('hidden', isSignIn);
+      document.getElementById('loginError').style.display = 'none';
+      document.getElementById('registerError').style.display = 'none';
     }
+
+    function selectProvider(provider) {
+      selectedProvider = provider;
+      document.getElementById('provGmail').classList.toggle('selected', provider === 'Gmail');
+      document.getElementById('provGitHub').classList.toggle('selected', provider === 'GitHub');
+      document.getElementById('provApple').classList.toggle('selected', provider === 'Apple ID');
+
+      let placeholder = 'Enter your Gmail (e.g., siva@gmail.com)';
+      if (provider === 'GitHub') placeholder = 'Enter GitHub username or link (e.g., Sivaprakash2603)';
+      if (provider === 'Apple ID') placeholder = 'Enter your Apple ID email (e.g., name@icloud.com)';
+
+      document.getElementById('loginId').placeholder = placeholder;
+      document.getElementById('regId').placeholder = placeholder;
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const err = document.getElementById('loginError');
+      err.style.display = 'none';
+
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auth_provider: selectedProvider,
+          auth_identifier: document.getElementById('loginId').value,
+          password: document.getElementById('loginPassword').value
+        })
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        err.textContent = data.detail || 'Account not found or wrong password.';
+        err.style.display = 'block';
+        return;
+      }
+
+      currentUser = await res.json();
+      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
+      enterApp();
+    }
+
+    async function handleRegister(e) {
+      e.preventDefault();
+      const err = document.getElementById('registerError');
+      err.style.display = 'none';
+
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auth_provider: selectedProvider,
+          auth_identifier: document.getElementById('regId').value,
+          password: document.getElementById('regPassword').value,
+          name: document.getElementById('regName').value,
+          institution: document.getElementById('regInst').value,
+          department: document.getElementById('regDept').value,
+          batch: document.getElementById('regBatch').value,
+          member_type: document.getElementById('regType').value,
+          role_org: document.getElementById('regRole').value,
+          city: document.getElementById('regCity').value,
+          mentor_available: document.getElementById('regMentor').checked
+        })
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        err.textContent = data.detail || 'Registration failed.';
+        err.style.display = 'block';
+        return;
+      }
+
+      currentUser = await res.json();
+      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
+      enterApp();
+    }
+
+    function enterApp() {
+      document.getElementById('authScreen').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+      document.getElementById('loggedUserName').textContent = `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`;
+      document.getElementById('loggedUserSub').textContent = `${currentUser.role_org} • ${currentUser.city}`;
+      document.getElementById('loggedUserBadge').textContent = `✓ ${currentUser.auth_provider}`;
+      refreshAll();
+    }
+
+    function logoutUser() {
+      localStorage.removeItem('msgi_logged_user');
+      currentUser = null;
+      activePeerId = 0;
+      document.getElementById('appShell').classList.add('hidden');
+      document.getElementById('authScreen').classList.remove('hidden');
+    }
+
+    function openModal(id) { document.getElementById(id).classList.add('open'); }
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
-    function updateProofPlaceholder() {
-      const type = document.getElementById('mProofType').value;
-      const input = document.getElementById('mProofValue');
-      input.placeholder = type === 'Gmail'
-        ? 'Enter your Gmail (e.g., siva@gmail.com)'
-        : 'Enter GitHub username or link (e.g., github.com/Sivaprakash2603)';
-    }
-
     function switchTab(tab) {
-      ['directory', 'map', 'jobs', 'chat', 'collaborate', 'feed'].forEach(t => {
+      ['directory', 'requests', 'chat', 'map', 'jobs', 'build'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
         document.getElementById('nav-' + t).classList.toggle('active', t === tab);
       });
       if (tab === 'map') initOrUpdateMap();
-      if (tab === 'chat') scrollChatBottom();
-    }
-
-    function messageMember(name) {
-      document.getElementById('chatRecipient').value = name;
-      updateRecipientLabel();
-      switchTab('chat');
-      document.getElementById('chatInput').focus();
-    }
-
-    function updateRecipientLabel() {
-      const to = document.getElementById('chatRecipient').value.trim() || 'Everyone';
-      document.getElementById('chatRecipientBadge').textContent = 'To: ' + to;
+      if (tab === 'chat') loadPrivateMessages();
     }
 
     function initials(name) {
       return name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
     }
 
-    function updateStats() {
-      document.getElementById('statMembers').textContent = members.length;
-      document.getElementById('statJobs').textContent = jobs.length;
-      const uniqueCities = new Set(members.map(m => m.city.split(',')[0].trim().toLowerCase()));
-      document.getElementById('statCities').textContent = uniqueCities.size;
+    function getConnectionStatus(otherId) {
+      if (!currentUser || currentUser.id === otherId) return { status: 'self' };
+      const found = connections.find(c =>
+        (c.sender_id === currentUser.id && c.receiver_id === otherId) ||
+        (c.sender_id === otherId && c.receiver_id === currentUser.id)
+      );
+      if (!found) return { status: 'none' };
+      return { status: found.status, id: found.id, incoming: found.receiver_id === currentUser.id };
+    }
+
+    async function sendConnectRequest(receiverId) {
+      if (!currentUser) return;
+      await fetch('/api/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sender_id: currentUser.id, receiver_id: receiverId })
+      });
+      await refreshAll();
+    }
+
+    async function respondConnection(connId, action) {
+      await fetch(`/api/connect/${connId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      await refreshAll();
+    }
+
+    function openPrivateChatWith(peerId) {
+      activePeerId = peerId;
+      switchTab('chat');
+      renderChatContacts();
+      loadPrivateMessages();
     }
 
     function renderProofBadge(m) {
-      if (m.proof_type === 'GitHub') {
-        const handle = m.proof_value.replace('https://github.com/', '@');
-        return `<a class="proof-badge github" href="${m.proof_value}" target="_blank" rel="noopener">✓ GitHub Proof (${handle}) ↗</a>`;
+      if (m.auth_provider === 'GitHub') {
+        const handle = m.auth_identifier.replace('https://github.com/', '@');
+        return `<a class="proof-badge github" href="${m.auth_identifier}" target="_blank" rel="noopener">✓ GitHub (${handle}) ↗</a>`;
       }
-      return `<a class="proof-badge" href="mailto:${m.proof_value}">✓ Gmail Proof (${m.proof_value})</a>`;
+      if (m.auth_provider === 'Apple ID') {
+        return `<span class="proof-badge apple"> Apple ID Verified</span>`;
+      }
+      return `<a class="proof-badge" href="mailto:${m.auth_identifier}">✓ Gmail (${m.auth_identifier})</a>`;
+    }
+
+    function renderActionButton(m) {
+      if (!currentUser) return '';
+      if (m.id === currentUser.id) {
+        return `<span style="font-weight:700;color:var(--gold-dark);">You (Logged In)</span>`;
+      }
+      const conn = getConnectionStatus(m.id);
+      if (conn.status === 'none' || conn.status === 'declined') {
+        return `<button class="connect-btn" onclick="sendConnectRequest(${m.id})">Connect →</button>`;
+      }
+      if (conn.status === 'pending' && !conn.incoming) {
+        return `<button class="connect-btn pending" disabled>Request Sent ⏳</button>`;
+      }
+      if (conn.status === 'pending' && conn.incoming) {
+        return `<button class="btn-accept" onclick="respondConnection(${conn.id}, 'accept')">Accept ✓</button>`;
+      }
+      if (conn.status === 'accepted') {
+        return `<button class="connect-btn accepted" onclick="openPrivateChatWith(${m.id})">Private Chat 💬</button>`;
+      }
+      return '';
     }
 
     function renderDirectory() {
@@ -727,7 +1000,7 @@ HTML_APP = """<!DOCTYPE html>
       const cityVal = document.getElementById('cityFilter').value.toLowerCase();
 
       const filtered = members.filter(m => {
-        const matchQ = !q || m.name.toLowerCase().includes(q) || m.role_org.toLowerCase().includes(q) || m.city.toLowerCase().includes(q) || m.proof_value.toLowerCase().includes(q);
+        const matchQ = !q || m.name.toLowerCase().includes(q) || m.role_org.toLowerCase().includes(q) || m.city.toLowerCase().includes(q) || m.auth_identifier.toLowerCase().includes(q);
         const matchInst = !inst || m.institution === inst;
         const matchDept = !dept || m.department === dept;
         const matchCity = !cityVal || m.city.toLowerCase().includes(cityVal);
@@ -735,16 +1008,6 @@ HTML_APP = """<!DOCTYPE html>
       });
 
       const list = document.getElementById('directoryList');
-      if (filtered.length === 0) {
-        list.innerHTML = `
-          <div class="card" style="text-align:center;padding:24px 14px;">
-            <div style="font-weight:800;font-size:15px;color:var(--navy);margin-bottom:5px;">No Verified Profiles Found</div>
-            <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Add your profile with Gmail or GitHub proof to appear here and on the World Map.</div>
-            <button class="btn-gold" onclick="openModal('memberModal')">+ Add Verified Profile</button>
-          </div>`;
-        return;
-      }
-
       list.innerHTML = filtered.map(m => `
         <div class="card">
           <div class="card-top">
@@ -762,24 +1025,174 @@ HTML_APP = """<!DOCTYPE html>
           </div>
           <div class="card-footer">
             <span class="${m.mentor_available ? 'mentor-tag' : ''}">${m.mentor_available ? '✓ Mentor Available' : 'Verified Member'}</span>
-            <button class="connect-btn" onclick="messageMember('${m.name.replace(/'/g, "\\'")}')">Text Live →</button>
+            ${renderActionButton(m)}
           </div>
         </div>
       `).join('');
     }
 
-    function renderJobs() {
-      const list = document.getElementById('jobsList');
-      if (jobs.length === 0) {
-        list.innerHTML = `
-          <div class="card" style="text-align:center;padding:24px 14px;">
-            <div style="font-weight:800;font-size:15px;color:var(--navy);margin-bottom:5px;">No Live Jobs Posted Yet</div>
-            <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Share a live job opening, internship, or referral link.</div>
-            <button class="btn-gold" onclick="openModal('jobModal')">+ Post Job</button>
-          </div>`;
+    function renderRequests() {
+      const list = document.getElementById('requestsList');
+      if (!currentUser) return;
+
+      const incoming = connections.filter(c => c.receiver_id === currentUser.id && c.status === 'pending');
+      const outgoing = connections.filter(c => c.sender_id === currentUser.id && c.status === 'pending');
+      const accepted = connections.filter(c =>
+        (c.sender_id === currentUser.id || c.receiver_id === currentUser.id) && c.status === 'accepted'
+      );
+
+      const badge = document.getElementById('reqBadge');
+      if (incoming.length > 0) {
+        badge.textContent = incoming.length;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+
+      let html = '';
+      if (incoming.length > 0) {
+        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);">Incoming Requests (${incoming.length})</div>`;
+        html += incoming.map(c => {
+          const sender = members.find(m => m.id === c.sender_id);
+          if (!sender) return '';
+          return `
+            <div class="card">
+              <div class="card-top">
+                <div class="avatar">${initials(sender.name)}</div>
+                <div class="member-info">
+                  <div class="member-name">${sender.name}</div>
+                  <div class="member-sub">${sender.institution} • ${sender.department} ${sender.batch} • ${sender.city}</div>
+                  ${renderProofBadge(sender)}
+                </div>
+              </div>
+              <div class="card-footer">
+                <span>Wants to connect with you</span>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn-accept" onclick="respondConnection(${c.id}, 'accept')">✓ Accept</button>
+                  <button class="btn-decline" onclick="respondConnection(${c.id}, 'decline')">✕ Decline</button>
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      if (accepted.length > 0) {
+        html += `<div style="font-weight:800;font-size:13px;color:var(--green);margin-top:6px;">Accepted Connections (${accepted.length})</div>`;
+        html += accepted.map(c => {
+          const peerId = c.sender_id === currentUser.id ? c.receiver_id : c.sender_id;
+          const peer = members.find(m => m.id === peerId);
+          if (!peer) return '';
+          return `
+            <div class="card">
+              <div class="card-top">
+                <div class="avatar">${initials(peer.name)}</div>
+                <div class="member-info">
+                  <div class="member-name">${peer.name}</div>
+                  <div class="member-sub">${peer.institution} • ${peer.role_org}</div>
+                </div>
+                <button class="connect-btn accepted" onclick="openPrivateChatWith(${peer.id})">Private 1-to-1 Chat 💬</button>
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      if (outgoing.length > 0) {
+        html += `<div style="font-weight:800;font-size:13px;color:var(--muted);margin-top:6px;">Sent Requests Waiting Approval (${outgoing.length})</div>`;
+        html += outgoing.map(c => {
+          const rec = members.find(m => m.id === c.receiver_id);
+          if (!rec) return '';
+          return `
+            <div class="card">
+              <div class="card-top">
+                <div class="member-info">
+                  <div class="member-name">${rec.name}</div>
+                  <div class="member-sub">${rec.institution} • ${rec.city}</div>
+                </div>
+                <span class="role-pill">Pending Approval ⏳</span>
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No connection requests yet. Go to <strong>Directory</strong> and click <strong>Connect →</strong> on any member!</div>`;
+    }
+
+    function renderChatContacts() {
+      const bar = document.getElementById('chatContacts');
+      if (!currentUser) return;
+      const accepted = connections.filter(c =>
+        (c.sender_id === currentUser.id || c.receiver_id === currentUser.id) && c.status === 'accepted'
+      );
+      if (accepted.length === 0) {
+        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No accepted connections yet. Once someone accepts your Connect request, they appear here for 1-to-1 chat.</div>`;
+        document.getElementById('privateChatTitle').textContent = 'Locked until connection is accepted';
+        document.getElementById('chatInput').disabled = true;
+        document.getElementById('chatSendBtn').disabled = true;
         return;
       }
-      list.innerHTML = jobs.map(j => `
+
+      const peerIds = accepted.map(c => c.sender_id === currentUser.id ? c.receiver_id : c.sender_id);
+      if (!activePeerId || !peerIds.includes(activePeerId)) activePeerId = peerIds[0];
+
+      bar.innerHTML = peerIds.map(pid => {
+        const peer = members.find(m => m.id === pid);
+        if (!peer) return '';
+        return `<button class="contact-chip ${pid === activePeerId ? 'active' : ''}" onclick="openPrivateChatWith(${pid})">${peer.name}</button>`;
+      }).join('');
+
+      const activePeer = members.find(m => m.id === activePeerId);
+      if (activePeer) {
+        document.getElementById('privateChatTitle').textContent = `1-to-1 Chat with ${activePeer.name}`;
+        document.getElementById('chatInput').disabled = false;
+        document.getElementById('chatSendBtn').disabled = false;
+      }
+    }
+
+    async function loadPrivateMessages() {
+      renderChatContacts();
+      const box = document.getElementById('chatMessages');
+      if (!currentUser || !activePeerId) {
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Accept a connection request or wait for approval to start private 1-to-1 messaging.</div>`;
+        return;
+      }
+      const res = await fetch(`/api/private-messages?user_id=${currentUser.id}&peer_id=${activePeerId}`);
+      if (!res.ok) return;
+      privateMessages = await res.json();
+
+      if (privateMessages.length === 0) {
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">You are connected! Say hello privately below.</div>`;
+        return;
+      }
+      const wasAtBottom = box.scrollHeight - box.scrollTop <= box.clientHeight + 60;
+      box.innerHTML = privateMessages.map(msg => {
+        const isMine = msg.sender_id === currentUser.id;
+        const senderObj = members.find(m => m.id === msg.sender_id);
+        const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
+        return `
+          <div class="msg-bubble ${isMine ? 'mine' : ''}">
+            <div class="msg-meta">${senderLabel} • ${msg.created_at}</div>
+            <div>${msg.text}</div>
+          </div>`;
+      }).join('');
+      if (wasAtBottom) box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendPrivateMessage(e) {
+      e.preventDefault();
+      if (!currentUser || !activePeerId) return;
+      const text = document.getElementById('chatInput').value;
+      await fetch('/api/private-messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sender_id: currentUser.id, receiver_id: activePeerId, text })
+      });
+      document.getElementById('chatInput').value = '';
+      await loadPrivateMessages();
+    }
+
+    function renderJobs() {
+      const list = document.getElementById('jobsList');
+      list.innerHTML = jobs.length ? jobs.map(j => `
         <div class="card">
           <div class="card-top">
             <div class="member-info">
@@ -789,82 +1202,30 @@ HTML_APP = """<!DOCTYPE html>
             <span class="role-pill job">${j.job_type}</span>
           </div>
           <div class="meta">
-            <div><strong>Posted by:</strong> ${j.posted_by} (Proof: ${j.proof_contact})</div>
+            <div><strong>Posted by:</strong> ${j.posted_by} (${j.proof_contact})</div>
             <div><strong>Apply:</strong> ${j.apply_info}</div>
           </div>
-          <div class="card-footer">
-            <span style="color:var(--muted);">Posted ${j.created_at}</span>
-            <button class="connect-btn" onclick="messageMember('${j.posted_by.replace(/'/g, "\\'")}')">Ask Referrer →</button>
-          </div>
-        </div>
-      `).join('');
+        </div>`).join('') : `<div class="card" style="text-align:center;padding:24px;">No live jobs posted yet.</div>`;
     }
 
-    function renderChat() {
-      const box = document.getElementById('chatMessages');
-      const me = (document.getElementById('chatSender').value || '').trim().toLowerCase();
-      if (messages.length === 0) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">No messages yet. Type below to start a live conversation!</div>`;
-        return;
-      }
-      const wasAtBottom = box.scrollHeight - box.scrollTop <= box.clientHeight + 60;
-      box.innerHTML = messages.map(msg => {
-        const isMine = me && msg.sender_name.toLowerCase() === me;
-        return `
-          <div class="msg-bubble ${isMine ? 'mine' : ''}">
-            <div class="msg-meta">${msg.sender_name} <span class="msg-to">→ ${msg.recipient_name}</span> • ${msg.created_at}</div>
-            <div>${msg.text}</div>
-          </div>`;
-      }).join('');
-      if (wasAtBottom) scrollChatBottom();
-    }
-
-    function scrollChatBottom() {
-      const box = document.getElementById('chatMessages');
-      box.scrollTop = box.scrollHeight;
-    }
-
-    function renderCollabs() {
-      const list = document.getElementById('collabList');
-      if (collabs.length === 0) {
-        list.innerHTML = `
-          <div class="card" style="text-align:center;padding:24px 14px;">
-            <div style="font-weight:800;font-size:15px;color:var(--navy);margin-bottom:5px;">No Live Projects Yet</div>
-            <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Post an idea to find teammates across MSEC, MSSM, and MCW.</div>
-            <button class="btn-gold" onclick="openModal('collabModal')">+ Post Project</button>
-          </div>`;
-        return;
-      }
-      list.innerHTML = collabs.map(c => `
-        <div class="card">
-          <div class="member-name">${c.title}</div>
-          <div class="member-sub">Led by ${c.owner_name} (${c.institution}) • ${c.category}</div>
-          <div class="meta">
-            <div>${c.description}</div>
-            <div><strong>Skills:</strong> ${c.skills_needed}</div>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    function renderFeed() {
-      const list = document.getElementById('feedList');
-      if (posts.length === 0) {
-        list.innerHTML = `
-          <div class="card" style="text-align:center;padding:24px 14px;">
-            <div style="font-weight:800;font-size:15px;color:var(--navy);margin-bottom:5px;">No Live Updates Yet</div>
-            <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Share an announcement or campus update with the network.</div>
-            <button class="btn-gold" onclick="openModal('postModal')">+ Share Update</button>
-          </div>`;
-        return;
-      }
-      list.innerHTML = posts.map(p => `
-        <div class="card">
-          <div class="member-name">${p.author_name}</div>
-          <div class="member-sub">${p.badge} • ${p.created_at}</div>
-          <div class="meta" style="color:var(--text);font-size:14px;">${p.content}</div>
-        </div>
-      `).join('');
+    function renderBuildAndFeed() {
+      const list = document.getElementById('buildFeedList');
+      const combined = [
+        ...collabs.map(c => `
+          <div class="card">
+            <span class="role-pill">Project • ${c.institution}</span>
+            <div class="member-name" style="margin-top:6px;">${c.title}</div>
+            <div class="member-sub">Led by ${c.owner_name} • ${c.category}</div>
+            <div class="meta"><div>${c.description}</div><div><strong>Skills:</strong> ${c.skills_needed}</div></div>
+          </div>`),
+        ...posts.map(p => `
+          <div class="card">
+            <span class="role-pill alumni">${p.badge}</span>
+            <div class="member-name" style="margin-top:6px;">${p.author_name}</div>
+            <div class="meta" style="color:var(--text);font-size:14px;">${p.content}</div>
+          </div>`)
+      ];
+      list.innerHTML = combined.length ? combined.join('') : `<div class="card" style="text-align:center;padding:24px;">No projects or updates yet.</div>`;
     }
 
     function initOrUpdateMap() {
@@ -881,81 +1242,65 @@ HTML_APP = """<!DOCTYPE html>
         const jitterLat = m.lat + (idx % 5) * 0.012;
         const jitterLng = m.lng + (idx % 4) * 0.012;
         L.marker([jitterLat, jitterLng])
-          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.proof_type})<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em>`)
+          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.auth_provider})<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em>`)
           .addTo(markersLayer);
       });
     }
 
-    async function refreshAll() {
-      const [mRes, jRes, msgRes, cRes, pRes, cityRes] = await Promise.all([
-        fetch('/api/members'),
-        fetch('/api/jobs'),
-        fetch('/api/messages'),
-        fetch('/api/collaborations'),
-        fetch('/api/feed'),
-        fetch('/api/cities')
-      ]);
-      members = await mRes.json();
-      jobs = await jRes.json();
-      messages = await msgRes.json();
-      collabs = await cRes.json();
-      posts = await pRes.json();
-      const allCities = await cityRes.json();
+    function updateStats() {
+      document.getElementById('statMembers').textContent = members.length;
+      const myConnCount = currentUser
+        ? connections.filter(c => (c.sender_id === currentUser.id || c.receiver_id === currentUser.id) && c.status === 'accepted').length
+        : 0;
+      document.getElementById('statConnected').textContent = myConnCount;
+      const uniqueCities = new Set(members.map(m => m.city.split(',')[0].trim().toLowerCase()));
+      document.getElementById('statCities').textContent = uniqueCities.size;
+    }
 
+    async function loadCityOptions() {
+      const cityRes = await fetch('/api/cities');
+      const allCities = await cityRes.json();
       const citySelect = document.getElementById('cityFilter');
       const currentCity = citySelect.value;
       citySelect.innerHTML = `<option value="">All Global Cities (${allCities.length} Hubs)</option>` +
         allCities.map(c => `<option value="${c}">${c}</option>`).join('');
       citySelect.value = currentCity;
-
       document.getElementById('citySuggestions').innerHTML =
         allCities.map(c => `<option value="${c}">`).join('');
-
-      updateStats();
-      renderDirectory();
-      renderJobs();
-      renderChat();
-      renderCollabs();
-      renderFeed();
-      if (map) initOrUpdateMap();
     }
 
-    async function saveMember(e) {
-      e.preventDefault();
-      const errBox = document.getElementById('memberError');
-      errBox.style.display = 'none';
+    async function refreshAll() {
+      if (!currentUser) return;
+      const [mRes, connRes, jRes, cRes, pRes] = await Promise.all([
+        fetch('/api/members'),
+        fetch('/api/connections'),
+        fetch('/api/jobs'),
+        fetch('/api/collaborations'),
+        fetch('/api/feed')
+      ]);
+      members = await mRes.json();
+      connections = await connRes.json();
+      jobs = await jRes.json();
+      collabs = await cRes.json();
+      posts = await pRes.json();
 
-      const nameVal = document.getElementById('mName').value;
-      const res = await fetch('/api/members', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: nameVal,
-          institution: document.getElementById('mInst').value,
-          department: document.getElementById('mDept').value,
-          batch: document.getElementById('mBatch').value,
-          member_type: document.getElementById('mType').value,
-          role_org: document.getElementById('mRole').value,
-          city: document.getElementById('mCity').value,
-          proof_type: document.getElementById('mProofType').value,
-          proof_value: document.getElementById('mProofValue').value,
-          mentor_available: document.getElementById('mMentor').checked
-        })
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        errBox.textContent = data.detail || 'Invalid Gmail or GitHub proof.';
-        errBox.style.display = 'block';
+      // Verify current user still exists in DB (in case DB restarted)
+      const freshMe = members.find(m => m.id === currentUser.id);
+      if (!freshMe) {
+        logoutUser();
         return;
       }
 
-      localStorage.setItem('msgi_sender_name', nameVal);
-      document.getElementById('chatSender').value = nameVal;
-      e.target.reset();
-      updateProofPlaceholder();
-      closeModal('memberModal');
-      await refreshAll();
+      await loadCityOptions();
+      updateStats();
+      renderDirectory();
+      renderRequests();
+      renderJobs();
+      renderBuildAndFeed();
+      if (map) initOrUpdateMap();
+      if (!document.getElementById('tab-chat').classList.contains('hidden')) {
+        await loadPrivateMessages();
+      }
     }
 
     async function saveJob(e) {
@@ -968,31 +1313,14 @@ HTML_APP = """<!DOCTYPE html>
           company: document.getElementById('jCompany').value,
           location: document.getElementById('jLocation').value,
           job_type: document.getElementById('jType').value,
-          posted_by: document.getElementById('jPostedBy').value,
-          proof_contact: document.getElementById('jProof').value,
+          posted_by: `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`,
+          proof_contact: `${currentUser.auth_provider}: ${currentUser.auth_identifier}`,
           apply_info: document.getElementById('jApply').value
         })
       });
       e.target.reset();
       closeModal('jobModal');
       await refreshAll();
-    }
-
-    async function sendChat(e) {
-      e.preventDefault();
-      const sender = document.getElementById('chatSender').value;
-      const recipient = document.getElementById('chatRecipient').value || 'Everyone';
-      const text = document.getElementById('chatInput').value;
-      localStorage.setItem('msgi_sender_name', sender);
-
-      await fetch('/api/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sender_name: sender, recipient_name: recipient, text: text })
-      });
-      document.getElementById('chatInput').value = '';
-      await refreshAll();
-      scrollChatBottom();
     }
 
     async function saveCollab(e) {
@@ -1002,8 +1330,8 @@ HTML_APP = """<!DOCTYPE html>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: document.getElementById('cTitle').value,
-          owner_name: document.getElementById('cOwner').value,
-          institution: document.getElementById('cInst').value,
+          owner_name: currentUser.name,
+          institution: currentUser.institution,
           category: document.getElementById('cCat').value,
           description: document.getElementById('cDesc').value,
           skills_needed: document.getElementById('cSkills').value
@@ -1020,7 +1348,7 @@ HTML_APP = """<!DOCTYPE html>
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          author_name: document.getElementById('pAuthor').value,
+          author_name: `${currentUser.name} • ${currentUser.institution} ${currentUser.batch}`,
           badge: document.getElementById('pBadge').value,
           content: document.getElementById('pContent').value
         })
@@ -1030,8 +1358,19 @@ HTML_APP = """<!DOCTYPE html>
       await refreshAll();
     }
 
+    // Boot: load cities for registration autocomplete & check saved session
+    loadCityOptions();
+    const savedSession = localStorage.getItem('msgi_logged_user');
+    if (savedSession) {
+      try {
+        currentUser = JSON.parse(savedSession);
+        enterApp();
+      } catch (e) {
+        localStorage.removeItem('msgi_logged_user');
+      }
+    }
+
     setInterval(refreshAll, 3000);
-    refreshAll();
   </script>
 </body>
 </html>
@@ -1055,26 +1394,26 @@ def list_cities():
     return sorted(set(preset + [r["city"] for r in rows]))
 
 
-@app.get("/api/members")
-def list_members():
-    conn = get_db()
-    rows = conn.execute("SELECT * FROM members ORDER BY id DESC").fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+@app.post("/api/auth/register")
+def register_user(payload: RegisterPayload):
+    if not payload.name.strip() or not payload.city.strip() or len(payload.password.strip()) < 4:
+        raise HTTPException(status_code=400, detail="Name, City, and a 4+ character Password are required.")
 
-
-@app.post("/api/members")
-def add_member(payload: MemberCreate):
-    if not payload.name.strip() or not payload.city.strip():
-        raise HTTPException(status_code=400, detail="Name and City are required")
-    verified_proof = validate_proof(payload.proof_type, payload.proof_value)
+    verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
+    pw_hash = hash_password(payload.password)
     lat, lng = resolve_coords(payload.city)
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+
     conn = get_db()
+    existing = conn.execute("SELECT id FROM members WHERE auth_identifier = ?", (verified_id,)).fetchone()
+    if existing:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Account already exists! Switch to 'I Already Have an Account' to Sign In.")
+
     cur = conn.cursor()
     cur.execute("""
-        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, proof_type, proof_value, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         payload.name.strip(),
         payload.institution.strip(),
@@ -1086,13 +1425,126 @@ def add_member(payload: MemberCreate):
         1 if payload.mentor_available else 0,
         lat,
         lng,
-        payload.proof_type,
-        verified_proof,
+        payload.auth_provider.strip(),
+        verified_id,
+        pw_hash,
         now,
     ))
     new_id = cur.lastrowid
     conn.commit()
     row = conn.execute("SELECT * FROM members WHERE id = ?", (new_id,)).fetchone()
+    conn.close()
+    return sanitize_member(row)
+
+
+@app.post("/api/auth/login")
+def login_user(payload: LoginPayload):
+    verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
+    pw_hash = hash_password(payload.password)
+
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM members WHERE auth_provider = ? AND auth_identifier = ?",
+        (payload.auth_provider.strip(), verified_id)
+    ).fetchone()
+    conn.close()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="No account found with this ID. Click 'Create New Account' first.")
+    if row["password_hash"] != pw_hash:
+        raise HTTPException(status_code=401, detail="Incorrect password. Please try again.")
+
+    return sanitize_member(row)
+
+
+@app.get("/api/members")
+def list_members():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM members ORDER BY id DESC").fetchall()
+    conn.close()
+    return [sanitize_member(r) for r in rows]
+
+
+@app.get("/api/connections")
+def list_connections():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM connections ORDER BY id DESC").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.post("/api/connect")
+def create_connection_request(payload: ConnectRequestCreate):
+    if payload.sender_id == payload.receiver_id:
+        raise HTTPException(status_code=400, detail="Cannot connect with yourself")
+    conn = get_db()
+    existing = conn.execute("""
+        SELECT * FROM connections
+        WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
+    """, (payload.sender_id, payload.receiver_id, payload.receiver_id, payload.sender_id)).fetchone()
+
+    now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+    if existing:
+        if existing["status"] == "declined":
+            conn.execute(
+                "UPDATE connections SET sender_id = ?, receiver_id = ?, status = 'pending', created_at = ? WHERE id = ?",
+                (payload.sender_id, payload.receiver_id, now, existing["id"])
+            )
+            conn.commit()
+        conn.close()
+        return {"status": "ok"}
+
+    conn.execute("""
+        INSERT INTO connections (sender_id, receiver_id, status, created_at)
+        VALUES (?, ?, 'pending', ?)
+    """, (payload.sender_id, payload.receiver_id, now))
+    conn.commit()
+    conn.close()
+    return {"status": "pending"}
+
+
+@app.post("/api/connect/{conn_id}")
+def respond_connection_request(conn_id: int, payload: ConnectAction):
+    new_status = "accepted" if payload.action == "accept" else "declined"
+    conn = get_db()
+    conn.execute("UPDATE connections SET status = ? WHERE id = ?", (new_status, conn_id))
+    conn.commit()
+    conn.close()
+    return {"id": conn_id, "status": new_status}
+
+
+@app.get("/api/private-messages")
+def get_private_messages(user_id: int, peer_id: int):
+    conn = get_db()
+    if not are_connected(conn, user_id, peer_id):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Connection must be accepted before private chatting.")
+    rows = conn.execute("""
+        SELECT * FROM private_messages
+        WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
+        ORDER BY id ASC LIMIT 300
+    """, (user_id, peer_id, peer_id, user_id)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.post("/api/private-messages")
+def send_private_message(payload: PrivateMessageCreate):
+    if not payload.text.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    conn = get_db()
+    if not are_connected(conn, payload.sender_id, payload.receiver_id):
+        conn.close()
+        raise HTTPException(status_code=403, detail="Connection must be accepted before private chatting.")
+    now = datetime.utcnow().strftime("%H:%M")
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO private_messages (sender_id, receiver_id, text, created_at)
+        VALUES (?, ?, ?, ?)
+    """, (payload.sender_id, payload.receiver_id, payload.text.strip(), now))
+    new_id = cur.lastrowid
+    conn.commit()
+    row = conn.execute("SELECT * FROM private_messages WHERE id = ?", (new_id,)).fetchone()
     conn.close()
     return dict(row)
 
@@ -1126,37 +1578,6 @@ def add_job(payload: JobCreate):
     new_id = cur.lastrowid
     conn.commit()
     row = conn.execute("SELECT * FROM jobs WHERE id = ?", (new_id,)).fetchone()
-    conn.close()
-    return dict(row)
-
-
-@app.get("/api/messages")
-def list_messages():
-    conn = get_db()
-    rows = conn.execute("SELECT * FROM messages ORDER BY id ASC LIMIT 200").fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
-@app.post("/api/messages")
-def send_message(payload: MessageCreate):
-    if not payload.sender_name.strip() or not payload.text.strip():
-        raise HTTPException(status_code=400, detail="Sender name and text required")
-    now = datetime.utcnow().strftime("%H:%M")
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("""
-        INSERT INTO messages (sender_name, recipient_name, text, created_at)
-        VALUES (?, ?, ?, ?)
-    """, (
-        payload.sender_name.strip(),
-        (payload.recipient_name or "Everyone").strip(),
-        payload.text.strip(),
-        now,
-    ))
-    new_id = cur.lastrowid
-    conn.commit()
-    row = conn.execute("SELECT * FROM messages WHERE id = ?", (new_id,)).fetchone()
     conn.close()
     return dict(row)
 

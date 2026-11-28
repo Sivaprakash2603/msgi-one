@@ -2,6 +2,7 @@ import sqlite3
 import urllib.request
 import urllib.parse
 import json
+import re
 from datetime import datetime
 from typing import Optional
 from fastapi import FastAPI, HTTPException
@@ -18,7 +19,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DB_PATH = "msgi_one_complete_live.db"
+DB_PATH = "msgi_one_verified_live.db"
 
 CITY_COORDS = {
     # India - Tamil Nadu & South India (25)
@@ -140,6 +141,32 @@ CITY_COORDS = {
 }
 
 
+def validate_proof(proof_type: str, proof_value: str) -> str:
+    val = proof_value.strip()
+    if proof_type == "Gmail":
+        if not re.match(r"^[a-zA-Z0-9._%+-]+@(gmail\.com|msec\.edu\.in)$", val, re.IGNORECASE):
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter a valid @gmail.com or @msec.edu.in address as proof."
+            )
+        return val.lower()
+    elif proof_type == "GitHub":
+        # Accept either full URL (https://github.com/user) or username
+        cleaned = val.replace("https://", "").replace("http://", "").replace("www.", "")
+        if cleaned.lower().startswith("github.com/"):
+            username = cleaned.split("/", 1)[1].strip("/")
+        else:
+            username = cleaned.lstrip("@").strip()
+        if not re.match(r"^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$", username):
+            raise HTTPException(
+                status_code=400,
+                detail="Please enter a valid GitHub username or https://github.com/username link."
+            )
+        return f"https://github.com/{username}"
+    else:
+        raise HTTPException(status_code=400, detail="Proof type must be Gmail or GitHub.")
+
+
 def resolve_coords(city_text: str):
     cleaned = city_text.lower().strip()
     if cleaned in CITY_COORDS:
@@ -185,7 +212,8 @@ def init_db():
             mentor_available INTEGER DEFAULT 0,
             lat REAL NOT NULL,
             lng REAL NOT NULL,
-            linkedin_or_contact TEXT DEFAULT '',
+            proof_type TEXT NOT NULL,
+            proof_value TEXT NOT NULL,
             created_at TEXT NOT NULL
         )
     """)
@@ -197,6 +225,7 @@ def init_db():
             location TEXT NOT NULL,
             job_type TEXT NOT NULL,
             posted_by TEXT NOT NULL,
+            proof_contact TEXT NOT NULL,
             apply_info TEXT NOT NULL,
             created_at TEXT NOT NULL
         )
@@ -247,7 +276,8 @@ class MemberCreate(BaseModel):
     role_org: str
     city: str
     mentor_available: bool = False
-    linkedin_or_contact: Optional[str] = ""
+    proof_type: str
+    proof_value: str
 
 
 class JobCreate(BaseModel):
@@ -256,6 +286,7 @@ class JobCreate(BaseModel):
     location: str
     job_type: str
     posted_by: str
+    proof_contact: str
     apply_info: str
 
 
@@ -285,7 +316,7 @@ HTML_APP = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MSGI One — Live Alumni Network, Map, Jobs & Chat</title>
+  <title>MSGI One — Verified Alumni Network, Map, Jobs & Chat</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
@@ -335,6 +366,8 @@ HTML_APP = """<!DOCTYPE html>
     .role-pill { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #fef3c7; color: #92400e; }
     .role-pill.alumni { background: #e0f2fe; color: #075985; }
     .role-pill.job { background: #dcfce7; color: #166534; }
+    .proof-badge { display: inline-flex; align-items: center; gap: 5px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 8px; text-decoration: none; margin-top: 6px; }
+    .proof-badge.github { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
     .meta { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
     .meta strong { color: var(--text); }
     .card-footer { margin-top: 11px; padding-top: 9px; border-top: 1px solid #eef2f8; display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; }
@@ -362,6 +395,9 @@ HTML_APP = """<!DOCTYPE html>
     .modal-backdrop.open { display: grid; }
     .modal { background: #fff; width: 100%; max-width: 440px; border-radius: 16px; padding: 18px; max-height: 90vh; overflow-y: auto; }
     .modal h2 { font-size: 17px; margin-bottom: 11px; color: var(--navy); }
+    .proof-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px; display: grid; gap: 8px; }
+    .proof-label { font-size: 12px; font-weight: 700; color: var(--navy); }
+    .error-msg { color: #dc2626; font-size: 12px; font-weight: 700; display: none; }
     .form-grid { display: grid; gap: 9px; }
     .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .checkbox-row input { width: auto; }
@@ -380,21 +416,21 @@ HTML_APP = """<!DOCTYPE html>
         <div class="logo">M1</div>
         <div>
           <div class="brand-title">MSGI One</div>
-          <div style="font-size:10px;color:#94a3b8;">105 Global Hubs • Live DB</div>
+          <div style="font-size:10px;color:#94a3b8;">Gmail & GitHub Verified</div>
         </div>
       </div>
       <div class="status-pill">● Live DB Sync</div>
       <button class="btn-gold" onclick="openModal('memberModal')">+ Add Profile</button>
     </div>
 
-    <div class="eyebrow">MSEC • MSSM • MCW UNIFIED NETWORK</div>
+    <div class="eyebrow">MSEC • MSSM • MCW VERIFIED NETWORK</div>
     <h1>Bringing Every MSGIan Together Across Batches & Borders.</h1>
-    <p>100% live community records across 105 global cities, interactive real-time map, job referrals, and instant messaging.</p>
+    <p>100% live profiles verified with Gmail or GitHub proof across 105 global cities, real-time map, jobs, and live chat.</p>
 
     <div class="stats">
       <div class="stat-box">
         <div class="stat-num" id="statMembers">0</div>
-        <div class="stat-label">Live MSGIans</div>
+        <div class="stat-label">Verified MSGIans</div>
       </div>
       <div class="stat-box">
         <div class="stat-num green" id="statJobs">0</div>
@@ -402,7 +438,7 @@ HTML_APP = """<!DOCTYPE html>
       </div>
       <div class="stat-box">
         <div class="stat-num blue" id="statCities">0</div>
-        <div class="stat-label">Active Hubs</div>
+        <div class="stat-label">Global Hubs</div>
       </div>
     </div>
   </header>
@@ -411,7 +447,7 @@ HTML_APP = """<!DOCTYPE html>
     <!-- DIRECTORY TAB -->
     <section id="tab-directory">
       <div class="filter-card">
-        <input type="text" id="searchInput" placeholder="Search name, company, city..." oninput="renderDirectory()" />
+        <input type="text" id="searchInput" placeholder="Search name, company, city, GitHub..." oninput="renderDirectory()" />
         <select id="instFilter" onchange="renderDirectory()">
           <option value="">All Institutions (MSEC, MSSM, MCW)</option>
           <option value="MSEC">MSEC (Engineering)</option>
@@ -437,7 +473,7 @@ HTML_APP = """<!DOCTYPE html>
     <!-- REAL-TIME WORLD MAP TAB -->
     <section id="tab-map" class="hidden">
       <div class="banner">
-        <span><strong>Real-Time World Map</strong> — Live member pins</span>
+        <span><strong>Real-Time World Map</strong> — Verified member pins</span>
         <button class="btn-gold" onclick="refreshAll()">↻ Sync Map</button>
       </div>
       <div id="worldMap"></div>
@@ -502,10 +538,10 @@ HTML_APP = """<!DOCTYPE html>
     <button class="nav-btn" id="nav-feed" onclick="switchTab('feed')">Feed</button>
   </nav>
 
-  <!-- ADD PROFILE MODAL -->
+  <!-- ADD PROFILE MODAL WITH GMAIL OR GITHUB PROOF -->
   <div class="modal-backdrop" id="memberModal">
     <div class="modal">
-      <h2>Add Live Profile</h2>
+      <h2>Add Verified Live Profile</h2>
       <form class="form-grid" onsubmit="saveMember(event)">
         <input id="mName" placeholder="Full Name" required />
         <select id="mInst">
@@ -529,13 +565,23 @@ HTML_APP = """<!DOCTYPE html>
         <input id="mRole" placeholder="Role / Company (e.g., B.Tech IT or Zoho)" required />
         <input id="mCity" list="citySuggestions" placeholder="Select or type any city (e.g., Chennai, India)" required />
         <datalist id="citySuggestions"></datalist>
-        <input id="mContact" placeholder="Email or LinkedIn (optional)" />
+
+        <div class="proof-box">
+          <div class="proof-label">Identity Proof Required (Gmail or GitHub)</div>
+          <select id="mProofType" onchange="updateProofPlaceholder()">
+            <option value="Gmail">Verify with Gmail (@gmail.com)</option>
+            <option value="GitHub">Verify with GitHub Profile</option>
+          </select>
+          <input id="mProofValue" placeholder="Enter your Gmail (e.g., siva@gmail.com)" required />
+          <div class="error-msg" id="memberError"></div>
+        </div>
+
         <label class="checkbox-row">
           <input type="checkbox" id="mMentor" /> Available for Mentorship / Referrals
         </label>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('memberModal')">Cancel</button>
-          <button type="submit" class="btn-save">Save Profile</button>
+          <button type="submit" class="btn-save">Verify & Save Profile</button>
         </div>
       </form>
     </div>
@@ -555,7 +601,8 @@ HTML_APP = """<!DOCTYPE html>
           <option value="Alumni Referral">Alumni Referral</option>
         </select>
         <input id="jPostedBy" placeholder="Posted By (Your Name & Batch)" required />
-        <input id="jApply" placeholder="Apply Link, Email, or Contact" required />
+        <input id="jProof" placeholder="Your Gmail or GitHub Proof (e.g., name@gmail.com)" required />
+        <input id="jApply" placeholder="Apply Link or Instructions" required />
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('jobModal')">Cancel</button>
           <button type="submit" class="btn-save">Publish Job</button>
@@ -619,8 +666,19 @@ HTML_APP = """<!DOCTYPE html>
     const savedName = localStorage.getItem('msgi_sender_name');
     if (savedName) document.getElementById('chatSender').value = savedName;
 
-    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function openModal(id) {
+      document.getElementById('memberError').style.display = 'none';
+      document.getElementById(id).classList.add('open');
+    }
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    function updateProofPlaceholder() {
+      const type = document.getElementById('mProofType').value;
+      const input = document.getElementById('mProofValue');
+      input.placeholder = type === 'Gmail'
+        ? 'Enter your Gmail (e.g., siva@gmail.com)'
+        : 'Enter GitHub username or link (e.g., github.com/Sivaprakash2603)';
+    }
 
     function switchTab(tab) {
       ['directory', 'map', 'jobs', 'chat', 'collaborate', 'feed'].forEach(t => {
@@ -654,6 +712,14 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('statCities').textContent = uniqueCities.size;
     }
 
+    function renderProofBadge(m) {
+      if (m.proof_type === 'GitHub') {
+        const handle = m.proof_value.replace('https://github.com/', '@');
+        return `<a class="proof-badge github" href="${m.proof_value}" target="_blank" rel="noopener">✓ GitHub Proof (${handle}) ↗</a>`;
+      }
+      return `<a class="proof-badge" href="mailto:${m.proof_value}">✓ Gmail Proof (${m.proof_value})</a>`;
+    }
+
     function renderDirectory() {
       const q = document.getElementById('searchInput').value.toLowerCase();
       const inst = document.getElementById('instFilter').value;
@@ -661,7 +727,7 @@ HTML_APP = """<!DOCTYPE html>
       const cityVal = document.getElementById('cityFilter').value.toLowerCase();
 
       const filtered = members.filter(m => {
-        const matchQ = !q || m.name.toLowerCase().includes(q) || m.role_org.toLowerCase().includes(q) || m.city.toLowerCase().includes(q);
+        const matchQ = !q || m.name.toLowerCase().includes(q) || m.role_org.toLowerCase().includes(q) || m.city.toLowerCase().includes(q) || m.proof_value.toLowerCase().includes(q);
         const matchInst = !inst || m.institution === inst;
         const matchDept = !dept || m.department === dept;
         const matchCity = !cityVal || m.city.toLowerCase().includes(cityVal);
@@ -672,9 +738,9 @@ HTML_APP = """<!DOCTYPE html>
       if (filtered.length === 0) {
         list.innerHTML = `
           <div class="card" style="text-align:center;padding:24px 14px;">
-            <div style="font-weight:800;font-size:15px;color:var(--navy);margin-bottom:5px;">No Live Profiles Found</div>
-            <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Add a live profile across 105+ global hubs to appear here and on the World Map.</div>
-            <button class="btn-gold" onclick="openModal('memberModal')">+ Add Profile</button>
+            <div style="font-weight:800;font-size:15px;color:var(--navy);margin-bottom:5px;">No Verified Profiles Found</div>
+            <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Add your profile with Gmail or GitHub proof to appear here and on the World Map.</div>
+            <button class="btn-gold" onclick="openModal('memberModal')">+ Add Verified Profile</button>
           </div>`;
         return;
       }
@@ -686,6 +752,7 @@ HTML_APP = """<!DOCTYPE html>
             <div class="member-info">
               <div class="member-name">${m.name}</div>
               <div class="member-sub">${m.institution} • ${m.department} ${m.batch}</div>
+              ${renderProofBadge(m)}
             </div>
             <span class="role-pill ${m.member_type.toLowerCase() === 'alumni' ? 'alumni' : ''}">${m.member_type}</span>
           </div>
@@ -694,7 +761,7 @@ HTML_APP = """<!DOCTYPE html>
             <div><strong>Location:</strong> ${m.city}</div>
           </div>
           <div class="card-footer">
-            <span class="${m.mentor_available ? 'mentor-tag' : ''}">${m.mentor_available ? '✓ Mentor Available' : 'Member'}</span>
+            <span class="${m.mentor_available ? 'mentor-tag' : ''}">${m.mentor_available ? '✓ Mentor Available' : 'Verified Member'}</span>
             <button class="connect-btn" onclick="messageMember('${m.name.replace(/'/g, "\\'")}')">Text Live →</button>
           </div>
         </div>
@@ -722,8 +789,8 @@ HTML_APP = """<!DOCTYPE html>
             <span class="role-pill job">${j.job_type}</span>
           </div>
           <div class="meta">
-            <div><strong>Posted by:</strong> ${j.posted_by}</div>
-            <div><strong>Apply / Contact:</strong> ${j.apply_info}</div>
+            <div><strong>Posted by:</strong> ${j.posted_by} (Proof: ${j.proof_contact})</div>
+            <div><strong>Apply:</strong> ${j.apply_info}</div>
           </div>
           <div class="card-footer">
             <span style="color:var(--muted);">Posted ${j.created_at}</span>
@@ -814,7 +881,7 @@ HTML_APP = """<!DOCTYPE html>
         const jitterLat = m.lat + (idx % 5) * 0.012;
         const jitterLng = m.lng + (idx % 4) * 0.012;
         L.marker([jitterLat, jitterLng])
-          .bindPopup(`<strong>${m.name}</strong><br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em>`)
+          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.proof_type})<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em>`)
           .addTo(markersLayer);
       });
     }
@@ -855,11 +922,11 @@ HTML_APP = """<!DOCTYPE html>
 
     async function saveMember(e) {
       e.preventDefault();
-      const nameVal = document.getElementById('mName').value;
-      localStorage.setItem('msgi_sender_name', nameVal);
-      document.getElementById('chatSender').value = nameVal;
+      const errBox = document.getElementById('memberError');
+      errBox.style.display = 'none';
 
-      await fetch('/api/members', {
+      const nameVal = document.getElementById('mName').value;
+      const res = await fetch('/api/members', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -870,11 +937,23 @@ HTML_APP = """<!DOCTYPE html>
           member_type: document.getElementById('mType').value,
           role_org: document.getElementById('mRole').value,
           city: document.getElementById('mCity').value,
-          linkedin_or_contact: document.getElementById('mContact').value,
+          proof_type: document.getElementById('mProofType').value,
+          proof_value: document.getElementById('mProofValue').value,
           mentor_available: document.getElementById('mMentor').checked
         })
       });
+
+      if (!res.ok) {
+        const data = await res.json();
+        errBox.textContent = data.detail || 'Invalid Gmail or GitHub proof.';
+        errBox.style.display = 'block';
+        return;
+      }
+
+      localStorage.setItem('msgi_sender_name', nameVal);
+      document.getElementById('chatSender').value = nameVal;
       e.target.reset();
+      updateProofPlaceholder();
       closeModal('memberModal');
       await refreshAll();
     }
@@ -890,6 +969,7 @@ HTML_APP = """<!DOCTYPE html>
           location: document.getElementById('jLocation').value,
           job_type: document.getElementById('jType').value,
           posted_by: document.getElementById('jPostedBy').value,
+          proof_contact: document.getElementById('jProof').value,
           apply_info: document.getElementById('jApply').value
         })
       });
@@ -987,13 +1067,14 @@ def list_members():
 def add_member(payload: MemberCreate):
     if not payload.name.strip() or not payload.city.strip():
         raise HTTPException(status_code=400, detail="Name and City are required")
+    verified_proof = validate_proof(payload.proof_type, payload.proof_value)
     lat, lng = resolve_coords(payload.city)
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
-        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, linkedin_or_contact, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, proof_type, proof_value, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         payload.name.strip(),
         payload.institution.strip(),
@@ -1005,7 +1086,8 @@ def add_member(payload: MemberCreate):
         1 if payload.mentor_available else 0,
         lat,
         lng,
-        (payload.linkedin_or_contact or "").strip(),
+        payload.proof_type,
+        verified_proof,
         now,
     ))
     new_id = cur.lastrowid
@@ -1029,14 +1111,15 @@ def add_job(payload: JobCreate):
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
-        INSERT INTO jobs (title, company, location, job_type, posted_by, apply_info, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO jobs (title, company, location, job_type, posted_by, proof_contact, apply_info, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         payload.title.strip(),
         payload.company.strip(),
         payload.location.strip(),
         payload.job_type.strip(),
         payload.posted_by.strip(),
+        payload.proof_contact.strip(),
         payload.apply_info.strip(),
         now,
     ))

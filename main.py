@@ -5,7 +5,7 @@ import json
 import re
 import hashlib
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -248,6 +248,32 @@ def init_db():
         )
     """)
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            created_by INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS group_members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            member_id INTEGER NOT NULL,
+            joined_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS group_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            sender_id INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS jobs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
@@ -323,6 +349,23 @@ class PrivateMessageCreate(BaseModel):
     text: str
 
 
+class GroupCreate(BaseModel):
+    name: str
+    description: str
+    created_by: int
+    member_ids: List[int] = []
+
+
+class GroupAddMember(BaseModel):
+    member_id: int
+
+
+class GroupMessageCreate(BaseModel):
+    group_id: int
+    sender_id: int
+    text: str
+
+
 class JobCreate(BaseModel):
     title: str
     company: str
@@ -360,6 +403,14 @@ def are_connected(conn, user_a: int, user_b: int) -> bool:
         WHERE status = 'accepted'
           AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
     """, (user_a, user_b, user_b, user_a)).fetchone()
+    return row is not None
+
+
+def is_group_member(conn, group_id: int, user_id: int) -> bool:
+    row = conn.execute(
+        "SELECT id FROM group_members WHERE group_id = ? AND member_id = ?",
+        (group_id, user_id)
+    ).fetchone()
     return row is not None
 
 
@@ -410,7 +461,6 @@ HTML_APP = """<!DOCTYPE html>
       display: inline-grid; place-items: center; margin-bottom: 10px;
       overflow: hidden;
     }
-    .auth-logo img { width: 100%; height: 100%; object-fit: cover; }
     .auth-header h1 { font-size: 22px; color: var(--navy); font-weight: 800; }
     .auth-header p { font-size: 13px; color: var(--muted); margin-top: 4px; }
 
@@ -494,17 +544,33 @@ HTML_APP = """<!DOCTYPE html>
     #worldMap { width: 100%; height: 430px; border-radius: 14px; border: 2px solid #dbe4f0; z-index: 1; }
     .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }
 
+    /* CHAT & GROUPS */
+    .chat-mode-switch {
+      display: grid; grid-template-columns: 1fr 1fr;
+      background: #e2e8f0; border-radius: 12px; padding: 4px;
+    }
+    .chat-mode-btn {
+      border: none; background: none; padding: 9px;
+      font-size: 12.5px; font-weight: 800; color: var(--muted);
+      border-radius: 9px; cursor: pointer;
+    }
+    .chat-mode-btn.active { background: #fff; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+
     .chat-layout { display: grid; gap: 11px; }
-    .chat-contacts { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+    .chat-contacts { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; align-items: center; }
     .contact-chip { background: #fff; border: 1px solid #cbd5e1; border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; white-space: nowrap; }
     .contact-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
-    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 420px; }
-    .chat-header { background: var(--navy); color: #fff; padding: 11px 14px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 410px; }
+    .chat-header { background: var(--navy); color: #fff; padding: 11px 14px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; background: #f8fafc; }
     .msg-bubble { max-width: 82%; padding: 9px 12px; border-radius: 13px; font-size: 13px; line-height: 1.4; background: #fff; border: 1px solid #e2e8f0; align-self: flex-start; }
     .msg-bubble.mine { background: #fef3c7; border-color: #fcd34d; align-self: flex-end; }
     .msg-meta { font-size: 11px; font-weight: 700; color: var(--navy); margin-bottom: 3px; }
     .chat-compose { padding: 10px; background: #fff; border-top: 1px solid #e2e8f0; display: flex; gap: 7px; }
+
+    .member-pick-list { max-height: 180px; overflow-y: auto; border: 1px solid #d8e0ec; border-radius: 11px; padding: 8px; display: grid; gap: 7px; background: #f8fafc; }
+    .member-pick-item { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+    .member-pick-item input { width: auto; }
 
     .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(6, 1fr); padding: 7px 2px; z-index: 999; }
     .nav-btn { position: relative; background: none; border: none; padding: 8px 2px; font-size: 10.5px; font-weight: 700; color: var(--muted); cursor: pointer; border-radius: 9px; }
@@ -531,7 +597,6 @@ HTML_APP = """<!DOCTYPE html>
     <div class="auth-card">
       <div class="auth-header">
         <div class="auth-logo">
-          <!-- Custom MSGI One Shield & Network Crest Logo -->
           <svg width="56" height="56" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="2.5"/>
             <circle cx="32" cy="14" r="2.5" fill="#F5A623"/>
@@ -566,7 +631,6 @@ HTML_APP = """<!DOCTYPE html>
         </button>
       </div>
 
-      <!-- SIGN IN FORM ("I Already Have an Account") -->
       <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
         <input id="loginId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
         <input id="loginPassword" type="password" placeholder="Enter your Password" required />
@@ -574,7 +638,6 @@ HTML_APP = """<!DOCTYPE html>
         <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
       </form>
 
-      <!-- CREATE ACCOUNT FORM -->
       <form class="form-grid hidden" id="registerForm" onsubmit="handleRegister(event)">
         <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
         <input id="regPassword" type="password" placeholder="Create a Password (min 4 chars)" required minlength="4" />
@@ -642,7 +705,7 @@ HTML_APP = """<!DOCTYPE html>
       </div>
 
       <div class="eyebrow">MSEC • MSSM • MCW UNIFIED NETWORK</div>
-      <h1>Connect, Accept & Chat 1-to-1.</h1>
+      <h1>Connect, Accept & Chat 1-to-1 or in Groups.</h1>
 
       <div class="stats">
         <div class="stat-box">
@@ -696,23 +759,54 @@ HTML_APP = """<!DOCTYPE html>
         <div class="grid" id="requestsList"></div>
       </section>
 
-      <!-- 1-TO-1 CHAT TAB -->
+      <!-- 1-TO-1 & GROUP CHAT TAB -->
       <section id="tab-chat" class="hidden">
         <div class="chat-layout">
-          <div class="banner" style="margin-bottom:0;">
-            <span><strong>1-to-1 Chat</strong> (Unlocked after Accept)</span>
+          <div class="chat-mode-switch">
+            <button class="chat-mode-btn active" id="mode1to1Btn" onclick="switchChatMode('1to1')">1-to-1 Chat</button>
+            <button class="chat-mode-btn" id="modeGroupBtn" onclick="switchChatMode('group')">Groups</button>
           </div>
-          <div class="chat-contacts" id="chatContacts"></div>
-          <div class="chat-box">
-            <div class="chat-header">
-              <span id="privateChatTitle">Select an accepted connection above</span>
-              <span style="color:#86efac;font-size:11px;">🔒 1-to-1</span>
+
+          <!-- 1-TO-1 PANEL -->
+          <div id="panel-1to1" class="chat-layout">
+            <div class="banner" style="margin-bottom:0;">
+              <span><strong>1-to-1 Chat</strong> (Unlocked after Accept)</span>
             </div>
-            <div class="chat-messages" id="chatMessages"></div>
-            <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
-              <input id="chatInput" placeholder="Write a 1-to-1 message..." required disabled />
-              <button type="submit" id="chatSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
-            </form>
+            <div class="chat-contacts" id="chatContacts"></div>
+            <div class="chat-box">
+              <div class="chat-header">
+                <span id="privateChatTitle">Select an accepted connection above</span>
+                <span style="color:#86efac;font-size:11px;">🔒 1-to-1</span>
+              </div>
+              <div class="chat-messages" id="chatMessages"></div>
+              <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
+                <input id="chatInput" placeholder="Write a 1-to-1 message..." required disabled />
+                <button type="submit" id="chatSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- GROUP CHAT PANEL -->
+          <div id="panel-group" class="chat-layout hidden">
+            <div class="banner" style="margin-bottom:0;">
+              <span><strong>MSGI Groups</strong></span>
+              <button class="btn-gold" onclick="openCreateGroupModal()">+ New Group</button>
+            </div>
+            <div class="chat-contacts" id="groupChips"></div>
+            <div class="chat-box">
+              <div class="chat-header">
+                <div>
+                  <div id="groupChatTitle" style="font-weight:800;">Select or create a group</div>
+                  <div id="groupChatSubtitle" style="font-size:11px;color:#cbd5e1;"></div>
+                </div>
+                <button type="button" id="addGroupMemberBtn" class="btn-gold hidden" style="padding:5px 10px;font-size:11px;" onclick="openAddMemberModal()">+ Add Member</button>
+              </div>
+              <div class="chat-messages" id="groupMessages"></div>
+              <form class="chat-compose" onsubmit="sendGroupMessage(event)">
+                <input id="groupInput" placeholder="Write a group message..." required disabled />
+                <button type="submit" id="groupSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
+              </form>
+            </div>
           </div>
         </div>
       </section>
@@ -752,11 +846,42 @@ HTML_APP = """<!DOCTYPE html>
     <nav class="bottom-nav">
       <button class="nav-btn active" id="nav-directory" onclick="switchTab('directory')">Directory</button>
       <button class="nav-btn" id="nav-requests" onclick="switchTab('requests')">Requests<span class="badge-dot hidden" id="reqBadge">0</span></button>
-      <button class="nav-btn" id="nav-chat" onclick="switchTab('chat')">1-to-1 Chat</button>
+      <button class="nav-btn" id="nav-chat" onclick="switchTab('chat')">Chats</button>
       <button class="nav-btn" id="nav-map" onclick="switchTab('map')">Map</button>
       <button class="nav-btn" id="nav-jobs" onclick="switchTab('jobs')">Jobs</button>
       <button class="nav-btn" id="nav-build" onclick="switchTab('build')">Build</button>
     </nav>
+  </div>
+
+  <!-- CREATE GROUP MODAL -->
+  <div class="modal-backdrop" id="createGroupModal">
+    <div class="modal">
+      <h2>Create New Group</h2>
+      <form class="form-grid" onsubmit="createGroup(event)">
+        <input id="gName" placeholder="Group Name (e.g., MSEC IT '30 or Project Team)" required />
+        <input id="gDesc" placeholder="Group Topic / Purpose (optional)" />
+        <div style="font-size:12px;font-weight:700;color:var(--navy);">Add Members from Your Connections:</div>
+        <div class="member-pick-list" id="groupMemberChecklist"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn-cancel" onclick="closeModal('createGroupModal')">Cancel</button>
+          <button type="submit" class="btn-save">Create Group</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ADD MEMBER TO GROUP MODAL -->
+  <div class="modal-backdrop" id="addMemberModal">
+    <div class="modal">
+      <h2>Add Member to Group</h2>
+      <form class="form-grid" onsubmit="addMemberToActiveGroup(event)">
+        <select id="addMemberSelect" required></select>
+        <div class="modal-actions">
+          <button type="button" class="btn-cancel" onclick="closeModal('addMemberModal')">Cancel</button>
+          <button type="submit" class="btn-save">Add to Group</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- ADD JOB MODAL -->
@@ -823,10 +948,14 @@ HTML_APP = """<!DOCTYPE html>
     let members = [];
     let connections = [];
     let privateMessages = [];
+    let myGroups = [];
+    let groupMessages = [];
     let jobs = [];
     let collabs = [];
     let posts = [];
     let activePeerId = 0;
+    let activeGroupId = 0;
+    let chatMode = '1to1';
     let map = null;
     let markersLayer = null;
 
@@ -929,6 +1058,7 @@ HTML_APP = """<!DOCTYPE html>
       localStorage.removeItem('msgi_logged_user');
       currentUser = null;
       activePeerId = 0;
+      activeGroupId = 0;
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('authScreen').classList.remove('hidden');
     }
@@ -942,11 +1072,35 @@ HTML_APP = """<!DOCTYPE html>
         document.getElementById('nav-' + t).classList.toggle('active', t === tab);
       });
       if (tab === 'map') initOrUpdateMap();
-      if (tab === 'chat') loadPrivateMessages();
+      if (tab === 'chat') {
+        if (chatMode === '1to1') loadPrivateMessages();
+        else loadGroupMessages();
+      }
+    }
+
+    function switchChatMode(mode) {
+      chatMode = mode;
+      document.getElementById('mode1to1Btn').classList.toggle('active', mode === '1to1');
+      document.getElementById('modeGroupBtn').classList.toggle('active', mode === 'group');
+      document.getElementById('panel-1to1').classList.toggle('hidden', mode !== '1to1');
+      document.getElementById('panel-group').classList.toggle('hidden', mode !== 'group');
+      if (mode === '1to1') loadPrivateMessages();
+      else loadGroupMessages();
     }
 
     function initials(name) {
       return name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    }
+
+    function getConnectedPeers() {
+      if (!currentUser) return [];
+      const accepted = connections.filter(c =>
+        (c.sender_id === currentUser.id || c.receiver_id === currentUser.id) && c.status === 'accepted'
+      );
+      return accepted
+        .map(c => c.sender_id === currentUser.id ? c.receiver_id : c.sender_id)
+        .map(pid => members.find(m => m.id === pid))
+        .filter(Boolean);
     }
 
     function getConnectionStatus(otherId) {
@@ -981,8 +1135,7 @@ HTML_APP = """<!DOCTYPE html>
     function openPrivateChatWith(peerId) {
       activePeerId = peerId;
       switchTab('chat');
-      renderChatContacts();
-      loadPrivateMessages();
+      switchChatMode('1to1');
     }
 
     function renderProofBadge(m) {
@@ -1144,10 +1297,8 @@ HTML_APP = """<!DOCTYPE html>
     function renderChatContacts() {
       const bar = document.getElementById('chatContacts');
       if (!currentUser) return;
-      const accepted = connections.filter(c =>
-        (c.sender_id === currentUser.id || c.receiver_id === currentUser.id) && c.status === 'accepted'
-      );
-      if (accepted.length === 0) {
+      const peers = getConnectedPeers();
+      if (peers.length === 0) {
         bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No accepted connections yet. Once someone accepts your Connect request, they appear here for 1-to-1 chat.</div>`;
         document.getElementById('privateChatTitle').textContent = 'Locked until connection is accepted';
         document.getElementById('chatInput').disabled = true;
@@ -1155,16 +1306,14 @@ HTML_APP = """<!DOCTYPE html>
         return;
       }
 
-      const peerIds = accepted.map(c => c.sender_id === currentUser.id ? c.receiver_id : c.sender_id);
+      const peerIds = peers.map(p => p.id);
       if (!activePeerId || !peerIds.includes(activePeerId)) activePeerId = peerIds[0];
 
-      bar.innerHTML = peerIds.map(pid => {
-        const peer = members.find(m => m.id === pid);
-        if (!peer) return '';
-        return `<button class="contact-chip ${pid === activePeerId ? 'active' : ''}" onclick="openPrivateChatWith(${pid})">${peer.name}</button>`;
-      }).join('');
+      bar.innerHTML = peers.map(peer =>
+        `<button class="contact-chip ${peer.id === activePeerId ? 'active' : ''}" onclick="openPrivateChatWith(${peer.id})">${peer.name}</button>`
+      ).join('');
 
-      const activePeer = members.find(m => m.id === activePeerId);
+      const activePeer = peers.find(p => p.id === activePeerId);
       if (activePeer) {
         document.getElementById('privateChatTitle').textContent = `1-to-1 Chat with ${activePeer.name}`;
         document.getElementById('chatInput').disabled = false;
@@ -1212,6 +1361,156 @@ HTML_APP = """<!DOCTYPE html>
       });
       document.getElementById('chatInput').value = '';
       await loadPrivateMessages();
+    }
+
+    /* GROUP CHAT FUNCTIONS */
+    function openCreateGroupModal() {
+      const peers = getConnectedPeers();
+      const list = document.getElementById('groupMemberChecklist');
+      if (peers.length === 0) {
+        list.innerHTML = `<div style="font-size:12px;color:var(--muted);">You can create the group now and add members after connecting with them in Directory.</div>`;
+      } else {
+        list.innerHTML = peers.map(p => `
+          <label class="member-pick-item">
+            <input type="checkbox" value="${p.id}" />
+            <span>${p.name} (${p.institution} ${p.batch})</span>
+          </label>
+        `).join('');
+      }
+      openModal('createGroupModal');
+    }
+
+    async function createGroup(e) {
+      e.preventDefault();
+      const checked = Array.from(document.querySelectorAll('#groupMemberChecklist input:checked')).map(cb => parseInt(cb.value));
+      const res = await fetch('/api/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('gName').value,
+          description: document.getElementById('gDesc').value || 'MSGI One Group',
+          created_by: currentUser.id,
+          member_ids: checked
+        })
+      });
+      if (res.ok) {
+        const created = await res.json();
+        activeGroupId = created.id;
+      }
+      e.target.reset();
+      closeModal('createGroupModal');
+      await refreshAll();
+      switchChatMode('group');
+    }
+
+    function openAddMemberModal() {
+      const grp = myGroups.find(g => g.id === activeGroupId);
+      if (!grp) return;
+      const existingIds = grp.member_ids || [];
+      const available = getConnectedPeers().filter(p => !existingIds.includes(p.id));
+      const sel = document.getElementById('addMemberSelect');
+      if (available.length === 0) {
+        sel.innerHTML = `<option value="">All your accepted connections are already in this group</option>`;
+      } else {
+        sel.innerHTML = available.map(p => `<option value="${p.id}">${p.name} (${p.institution} ${p.batch})</option>`).join('');
+      }
+      openModal('addMemberModal');
+    }
+
+    async function addMemberToActiveGroup(e) {
+      e.preventDefault();
+      const memberId = parseInt(document.getElementById('addMemberSelect').value);
+      if (!memberId || !activeGroupId) return;
+      await fetch(`/api/groups/${activeGroupId}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ member_id: memberId })
+      });
+      closeModal('addMemberModal');
+      await refreshAll();
+      await loadGroupMessages();
+    }
+
+    function selectGroup(gid) {
+      activeGroupId = gid;
+      renderGroupChips();
+      loadGroupMessages();
+    }
+
+    function renderGroupChips() {
+      const bar = document.getElementById('groupChips');
+      if (myGroups.length === 0) {
+        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No groups yet. Click <strong>+ New Group</strong> to start one!</div>`;
+        document.getElementById('groupChatTitle').textContent = 'No Group Selected';
+        document.getElementById('groupChatSubtitle').textContent = '';
+        document.getElementById('addGroupMemberBtn').classList.add('hidden');
+        document.getElementById('groupInput').disabled = true;
+        document.getElementById('groupSendBtn').disabled = true;
+        return;
+      }
+
+      if (!activeGroupId || !myGroups.some(g => g.id === activeGroupId)) {
+        activeGroupId = myGroups[0].id;
+      }
+
+      bar.innerHTML = myGroups.map(g =>
+        `<button class="contact-chip ${g.id === activeGroupId ? 'active' : ''}" onclick="selectGroup(${g.id})">👥 ${g.name}</button>`
+      ).join('');
+
+      const activeGrp = myGroups.find(g => g.id === activeGroupId);
+      if (activeGrp) {
+        const names = (activeGrp.member_ids || [])
+          .map(mid => members.find(m => m.id === mid))
+          .filter(Boolean)
+          .map(m => m.name.split(' ')[0]);
+        document.getElementById('groupChatTitle').textContent = activeGrp.name;
+        document.getElementById('groupChatSubtitle').textContent = `${names.length} members: ${names.join(', ')}`;
+        document.getElementById('addGroupMemberBtn').classList.remove('hidden');
+        document.getElementById('groupInput').disabled = false;
+        document.getElementById('groupSendBtn').disabled = false;
+      }
+    }
+
+    async function loadGroupMessages() {
+      renderGroupChips();
+      const box = document.getElementById('groupMessages');
+      if (!currentUser || !activeGroupId) {
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Create a group using <strong>+ New Group</strong> above to chat with multiple connections together.</div>`;
+        return;
+      }
+      const res = await fetch(`/api/groups/${activeGroupId}/messages?user_id=${currentUser.id}`);
+      if (!res.ok) return;
+      groupMessages = await res.json();
+
+      if (groupMessages.length === 0) {
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Group created! Send the first message below.</div>`;
+        return;
+      }
+      const wasAtBottom = box.scrollHeight - box.scrollTop <= box.clientHeight + 60;
+      box.innerHTML = groupMessages.map(msg => {
+        const isMine = msg.sender_id === currentUser.id;
+        const senderObj = members.find(m => m.id === msg.sender_id);
+        const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
+        return `
+          <div class="msg-bubble ${isMine ? 'mine' : ''}">
+            <div class="msg-meta">${senderLabel} • ${msg.created_at}</div>
+            <div>${msg.text}</div>
+          </div>`;
+      }).join('');
+      if (wasAtBottom) box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendGroupMessage(e) {
+      e.preventDefault();
+      if (!currentUser || !activeGroupId) return;
+      const text = document.getElementById('groupInput').value;
+      await fetch(`/api/groups/${activeGroupId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group_id: activeGroupId, sender_id: currentUser.id, text })
+      });
+      document.getElementById('groupInput').value = '';
+      await loadGroupMessages();
     }
 
     function renderJobs() {
@@ -1295,15 +1594,17 @@ HTML_APP = """<!DOCTYPE html>
 
     async function refreshAll() {
       if (!currentUser) return;
-      const [mRes, connRes, jRes, cRes, pRes] = await Promise.all([
+      const [mRes, connRes, grpRes, jRes, cRes, pRes] = await Promise.all([
         fetch('/api/members'),
         fetch('/api/connections'),
+        fetch(`/api/groups?user_id=${currentUser.id}`),
         fetch('/api/jobs'),
         fetch('/api/collaborations'),
         fetch('/api/feed')
       ]);
       members = await mRes.json();
       connections = await connRes.json();
+      myGroups = await grpRes.json();
       jobs = await jRes.json();
       collabs = await cRes.json();
       posts = await pRes.json();
@@ -1322,7 +1623,8 @@ HTML_APP = """<!DOCTYPE html>
       renderBuildAndFeed();
       if (map) initOrUpdateMap();
       if (!document.getElementById('tab-chat').classList.contains('hidden')) {
-        await loadPrivateMessages();
+        if (chatMode === '1to1') await loadPrivateMessages();
+        else await loadGroupMessages();
       }
     }
 
@@ -1567,6 +1869,104 @@ def send_private_message(payload: PrivateMessageCreate):
     new_id = cur.lastrowid
     conn.commit()
     row = conn.execute("SELECT * FROM private_messages WHERE id = ?", (new_id,)).fetchone()
+    conn.close()
+    return dict(row)
+
+
+# GROUP ENDPOINTS
+@app.get("/api/groups")
+def list_user_groups(user_id: int):
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT g.* FROM groups g
+        JOIN group_members gm ON g.id = gm.group_id
+        WHERE gm.member_id = ?
+        ORDER BY g.id DESC
+    """, (user_id,)).fetchall()
+    result = []
+    for r in rows:
+        g_dict = dict(r)
+        m_rows = conn.execute("SELECT member_id FROM group_members WHERE group_id = ?", (r["id"],)).fetchall()
+        g_dict["member_ids"] = [m["member_id"] for m in m_rows]
+        result.append(g_dict)
+    conn.close()
+    return result
+
+
+@app.post("/api/groups")
+def create_group(payload: GroupCreate):
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Group name is required.")
+    now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO groups (name, description, created_by, created_at)
+        VALUES (?, ?, ?, ?)
+    """, (payload.name.strip(), payload.description.strip(), payload.created_by, now))
+    group_id = cur.lastrowid
+
+    all_members = set([payload.created_by] + payload.member_ids)
+    for mid in all_members:
+        cur.execute("""
+            INSERT INTO group_members (group_id, member_id, joined_at)
+            VALUES (?, ?, ?)
+        """, (group_id, mid, now))
+
+    conn.commit()
+    row = conn.execute("SELECT * FROM groups WHERE id = ?", (group_id,)).fetchone()
+    g_dict = dict(row)
+    g_dict["member_ids"] = list(all_members)
+    conn.close()
+    return g_dict
+
+
+@app.post("/api/groups/{group_id}/members")
+def add_group_member(group_id: int, payload: GroupAddMember):
+    conn = get_db()
+    if not is_group_member(conn, group_id, payload.member_id):
+        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+        conn.execute(
+            "INSERT INTO group_members (group_id, member_id, joined_at) VALUES (?, ?, ?)",
+            (group_id, payload.member_id, now)
+        )
+        conn.commit()
+    conn.close()
+    return {"status": "added"}
+
+
+@app.get("/api/groups/{group_id}/messages")
+def get_group_messages(group_id: int, user_id: int):
+    conn = get_db()
+    if not is_group_member(conn, group_id, user_id):
+        conn.close()
+        raise HTTPException(status_code=403, detail="You are not a member of this group.")
+    rows = conn.execute("""
+        SELECT * FROM group_messages
+        WHERE group_id = ?
+        ORDER BY id ASC LIMIT 300
+    """, (group_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.post("/api/groups/{group_id}/messages")
+def send_group_message(group_id: int, payload: GroupMessageCreate):
+    if not payload.text.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+    conn = get_db()
+    if not is_group_member(conn, group_id, payload.sender_id):
+        conn.close()
+        raise HTTPException(status_code=403, detail="You are not a member of this group.")
+    now = datetime.utcnow().strftime("%H:%M")
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO group_messages (group_id, sender_id, text, created_at)
+        VALUES (?, ?, ?, ?)
+    """, (group_id, payload.sender_id, payload.text.strip(), now))
+    new_id = cur.lastrowid
+    conn.commit()
+    row = conn.execute("SELECT * FROM group_messages WHERE id = ?", (new_id,)).fetchone()
     conn.close()
     return dict(row)
 

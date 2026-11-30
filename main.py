@@ -1,4 +1,6 @@
-import sqlite3
+import os
+import psycopg2
+from psycopg2.extras import RealDictCursor
 import urllib.request
 import urllib.parse
 import json
@@ -20,7 +22,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DB_PATH = "msgi_one_auth_live.db"
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
 CITY_COORDS = {
     # India - Tamil Nadu & South India (25)
@@ -202,9 +204,10 @@ def resolve_coords(city_text: str):
 
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL environment variable is not set in Render.")
+    url = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+    return psycopg2.connect(url, cursor_factory=RealDictCursor)
 
 
 def init_db():
@@ -212,7 +215,7 @@ def init_db():
     cur = conn.cursor()
     cur.execute("""
         CREATE TABLE IF NOT EXISTS members (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             name TEXT NOT NULL,
             institution TEXT NOT NULL,
             department TEXT NOT NULL,
@@ -221,8 +224,8 @@ def init_db():
             role_org TEXT NOT NULL,
             city TEXT NOT NULL,
             mentor_available INTEGER DEFAULT 0,
-            lat REAL NOT NULL,
-            lng REAL NOT NULL,
+            lat DOUBLE PRECISION NOT NULL,
+            lng DOUBLE PRECISION NOT NULL,
             auth_provider TEXT NOT NULL,
             auth_identifier TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
@@ -231,7 +234,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS connections (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             sender_id INTEGER NOT NULL,
             receiver_id INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending',
@@ -240,7 +243,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS private_messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             sender_id INTEGER NOT NULL,
             receiver_id INTEGER NOT NULL,
             text TEXT NOT NULL,
@@ -249,7 +252,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS groups (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             name TEXT NOT NULL,
             description TEXT NOT NULL,
             created_by INTEGER NOT NULL,
@@ -258,7 +261,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS group_members (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             group_id INTEGER NOT NULL,
             member_id INTEGER NOT NULL,
             joined_at TEXT NOT NULL
@@ -266,7 +269,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS group_messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             group_id INTEGER NOT NULL,
             sender_id INTEGER NOT NULL,
             text TEXT NOT NULL,
@@ -275,7 +278,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS jobs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             title TEXT NOT NULL,
             company TEXT NOT NULL,
             location TEXT NOT NULL,
@@ -288,7 +291,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS collaborations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             title TEXT NOT NULL,
             owner_name TEXT NOT NULL,
             institution TEXT NOT NULL,
@@ -300,7 +303,7 @@ def init_db():
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS feed_posts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             author_name TEXT NOT NULL,
             badge TEXT NOT NULL,
             content TEXT NOT NULL,
@@ -308,6 +311,7 @@ def init_db():
         )
     """)
     conn.commit()
+    cur.close()
     conn.close()
 
 
@@ -397,21 +401,21 @@ def sanitize_member(row) -> dict:
     return d
 
 
-def are_connected(conn, user_a: int, user_b: int) -> bool:
-    row = conn.execute("""
+def are_connected(cur, user_a: int, user_b: int) -> bool:
+    cur.execute("""
         SELECT id FROM connections
         WHERE status = 'accepted'
-          AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
-    """, (user_a, user_b, user_b, user_a)).fetchone()
-    return row is not None
+          AND ((sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s))
+    """, (user_a, user_b, user_b, user_a))
+    return cur.fetchone() is not None
 
 
-def is_group_member(conn, group_id: int, user_id: int) -> bool:
-    row = conn.execute(
-        "SELECT id FROM group_members WHERE group_id = ? AND member_id = ?",
+def is_group_member(cur, group_id: int, user_id: int) -> bool:
+    cur.execute(
+        "SELECT id FROM group_members WHERE group_id = %s AND member_id = %s",
         (group_id, user_id)
-    ).fetchone()
-    return row is not None
+    )
+    return cur.fetchone() is not None
 
 
 HTML_APP = """<!DOCTYPE html>
@@ -435,7 +439,6 @@ HTML_APP = """<!DOCTYPE html>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: var(--bg); color: var(--text); }
 
-    /* AUTHENTICATION GATE SCREEN */
     .auth-screen {
       min-height: 100vh;
       background: linear-gradient(160deg, #061021 0%, #0d2244 55%, #132f5e 100%);
@@ -490,7 +493,6 @@ HTML_APP = """<!DOCTYPE html>
     .btn-primary { width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--gold); color: var(--navy); font-weight: 800; font-size: 14px; cursor: pointer; margin-top: 4px; }
     .error-msg { color: #dc2626; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
 
-    /* MAIN APP AFTER LOGIN */
     .app-shell { padding-bottom: 84px; }
     .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 16px 16px 22px; }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
@@ -544,7 +546,6 @@ HTML_APP = """<!DOCTYPE html>
     #worldMap { width: 100%; height: 430px; border-radius: 14px; border: 2px solid #dbe4f0; z-index: 1; }
     .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }
 
-    /* CHAT & GROUPS */
     .chat-mode-switch {
       display: grid; grid-template-columns: 1fr 1fr;
       background: #e2e8f0; border-radius: 12px; padding: 4px;
@@ -592,7 +593,6 @@ HTML_APP = """<!DOCTYPE html>
 </head>
 <body>
 
-  <!-- 1. SIGN IN / CREATE ACCOUNT GATE SCREEN -->
   <div class="auth-screen" id="authScreen">
     <div class="auth-card">
       <div class="auth-header">
@@ -676,7 +676,6 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 2. MAIN APP SHELL (SHOWN AFTER SIGN IN) -->
   <div class="app-shell hidden" id="appShell">
     <header class="hero">
       <div class="topbar">
@@ -690,7 +689,7 @@ HTML_APP = """<!DOCTYPE html>
           </div>
           <div>
             <div class="brand-title">MSGI One</div>
-            <div style="font-size:10px;color:#86efac;">● Live Verified Session</div>
+            <div style="font-size:10px;color:#86efac;">● Cloud Synced Session</div>
           </div>
         </div>
         <button class="btn-logout" onclick="logoutUser()">Logout ↪</button>
@@ -724,7 +723,6 @@ HTML_APP = """<!DOCTYPE html>
     </header>
 
     <main class="container">
-      <!-- DIRECTORY TAB -->
       <section id="tab-directory">
         <div class="filter-card">
           <input type="text" id="searchInput" placeholder="Search name, company, city, GitHub, Apple ID..." oninput="renderDirectory()" />
@@ -750,7 +748,6 @@ HTML_APP = """<!DOCTYPE html>
         <div class="grid" id="directoryList"></div>
       </section>
 
-      <!-- CONNECTION REQUESTS TAB -->
       <section id="tab-requests" class="hidden">
         <div class="banner">
           <span><strong>Incoming & Sent Connection Requests</strong></span>
@@ -759,7 +756,6 @@ HTML_APP = """<!DOCTYPE html>
         <div class="grid" id="requestsList"></div>
       </section>
 
-      <!-- 1-TO-1 & GROUP CHAT TAB -->
       <section id="tab-chat" class="hidden">
         <div class="chat-layout">
           <div class="chat-mode-switch">
@@ -767,7 +763,6 @@ HTML_APP = """<!DOCTYPE html>
             <button class="chat-mode-btn" id="modeGroupBtn" onclick="switchChatMode('group')">Groups</button>
           </div>
 
-          <!-- 1-TO-1 PANEL -->
           <div id="panel-1to1" class="chat-layout">
             <div class="banner" style="margin-bottom:0;">
               <span><strong>1-to-1 Chat</strong> (Unlocked after Accept)</span>
@@ -786,7 +781,6 @@ HTML_APP = """<!DOCTYPE html>
             </div>
           </div>
 
-          <!-- GROUP CHAT PANEL -->
           <div id="panel-group" class="chat-layout hidden">
             <div class="banner" style="margin-bottom:0;">
               <span><strong>MSGI Groups</strong></span>
@@ -811,7 +805,6 @@ HTML_APP = """<!DOCTYPE html>
         </div>
       </section>
 
-      <!-- REAL-TIME WORLD MAP TAB -->
       <section id="tab-map" class="hidden">
         <div class="banner">
           <span><strong>Real-Time World Map</strong> — Verified member pins</span>
@@ -820,7 +813,6 @@ HTML_APP = """<!DOCTYPE html>
         <div id="worldMap"></div>
       </section>
 
-      <!-- LIVE JOBS TAB -->
       <section id="tab-jobs" class="hidden">
         <div class="banner">
           <span><strong>Live Jobs & Referrals</strong></span>
@@ -829,7 +821,6 @@ HTML_APP = """<!DOCTYPE html>
         <div class="grid" id="jobsList"></div>
       </section>
 
-      <!-- BUILD & FEED TAB -->
       <section id="tab-build" class="hidden">
         <div class="banner">
           <span><strong>Build Projects & Campus Feed</strong></span>
@@ -842,7 +833,6 @@ HTML_APP = """<!DOCTYPE html>
       </section>
     </main>
 
-    <!-- BOTTOM NAVIGATION -->
     <nav class="bottom-nav">
       <button class="nav-btn active" id="nav-directory" onclick="switchTab('directory')">Directory</button>
       <button class="nav-btn" id="nav-requests" onclick="switchTab('requests')">Requests<span class="badge-dot hidden" id="reqBadge">0</span></button>
@@ -853,7 +843,6 @@ HTML_APP = """<!DOCTYPE html>
     </nav>
   </div>
 
-  <!-- CREATE GROUP MODAL -->
   <div class="modal-backdrop" id="createGroupModal">
     <div class="modal">
       <h2>Create New Group</h2>
@@ -870,7 +859,6 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ADD MEMBER TO GROUP MODAL -->
   <div class="modal-backdrop" id="addMemberModal">
     <div class="modal">
       <h2>Add Member to Group</h2>
@@ -884,7 +872,6 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ADD JOB MODAL -->
   <div class="modal-backdrop" id="jobModal">
     <div class="modal">
       <h2>Post Live Job / Internship</h2>
@@ -906,7 +893,6 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ADD PROJECT MODAL -->
   <div class="modal-backdrop" id="collabModal">
     <div class="modal">
       <h2>Post Collaboration Project</h2>
@@ -923,7 +909,6 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- ADD FEED POST MODAL -->
   <div class="modal-backdrop" id="postModal">
     <div class="modal">
       <h2>Share Community Update</h2>
@@ -1363,7 +1348,6 @@ HTML_APP = """<!DOCTYPE html>
       await loadPrivateMessages();
     }
 
-    /* GROUP CHAT FUNCTIONS */
     function openCreateGroupModal() {
       const peers = getConnectedPeers();
       const list = document.getElementById('groupMemberChecklist');
@@ -1713,7 +1697,10 @@ def list_cities():
         for c in CITY_COORDS.keys()
     ]
     conn = get_db()
-    rows = conn.execute("SELECT DISTINCT city FROM members").fetchall()
+    cur = conn.cursor()
+    cur.execute("SELECT DISTINCT city FROM members")
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return sorted(set(preset + [r["city"] for r in rows]))
 
@@ -1729,15 +1716,18 @@ def register_user(payload: RegisterPayload):
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
 
     conn = get_db()
-    existing = conn.execute("SELECT id FROM members WHERE auth_identifier = ?", (verified_id,)).fetchone()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (verified_id,))
+    existing = cur.fetchone()
     if existing:
+        cur.close()
         conn.close()
         raise HTTPException(status_code=400, detail="Account already exists! Switch to 'I Already Have an Account' to Sign In.")
 
-    cur = conn.cursor()
     cur.execute("""
         INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING *
     """, (
         payload.name.strip(),
         payload.institution.strip(),
@@ -1754,9 +1744,9 @@ def register_user(payload: RegisterPayload):
         pw_hash,
         now,
     ))
-    new_id = cur.lastrowid
+    row = cur.fetchone()
     conn.commit()
-    row = conn.execute("SELECT * FROM members WHERE id = ?", (new_id,)).fetchone()
+    cur.close()
     conn.close()
     return sanitize_member(row)
 
@@ -1767,10 +1757,13 @@ def login_user(payload: LoginPayload):
     pw_hash = hash_password(payload.password)
 
     conn = get_db()
-    row = conn.execute(
-        "SELECT * FROM members WHERE auth_provider = ? AND auth_identifier = ?",
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT * FROM members WHERE auth_provider = %s AND auth_identifier = %s",
         (payload.auth_provider.strip(), verified_id)
-    ).fetchone()
+    )
+    row = cur.fetchone()
+    cur.close()
     conn.close()
 
     if not row:
@@ -1784,7 +1777,10 @@ def login_user(payload: LoginPayload):
 @app.get("/api/members")
 def list_members():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM members ORDER BY id DESC").fetchall()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM members ORDER BY id DESC")
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return [sanitize_member(r) for r in rows]
 
@@ -1792,7 +1788,10 @@ def list_members():
 @app.get("/api/connections")
 def list_connections():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM connections ORDER BY id DESC").fetchall()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM connections ORDER BY id DESC")
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -1802,27 +1801,31 @@ def create_connection_request(payload: ConnectRequestCreate):
     if payload.sender_id == payload.receiver_id:
         raise HTTPException(status_code=400, detail="Cannot connect with yourself")
     conn = get_db()
-    existing = conn.execute("""
+    cur = conn.cursor()
+    cur.execute("""
         SELECT * FROM connections
-        WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
-    """, (payload.sender_id, payload.receiver_id, payload.receiver_id, payload.sender_id)).fetchone()
+        WHERE (sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s)
+    """, (payload.sender_id, payload.receiver_id, payload.receiver_id, payload.sender_id))
+    existing = cur.fetchone()
 
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
     if existing:
         if existing["status"] == "declined":
-            conn.execute(
-                "UPDATE connections SET sender_id = ?, receiver_id = ?, status = 'pending', created_at = ? WHERE id = ?",
+            cur.execute(
+                "UPDATE connections SET sender_id = %s, receiver_id = %s, status = 'pending', created_at = %s WHERE id = %s",
                 (payload.sender_id, payload.receiver_id, now, existing["id"])
             )
             conn.commit()
+        cur.close()
         conn.close()
         return {"status": "ok"}
 
-    conn.execute("""
+    cur.execute("""
         INSERT INTO connections (sender_id, receiver_id, status, created_at)
-        VALUES (?, ?, 'pending', ?)
+        VALUES (%s, %s, 'pending', %s)
     """, (payload.sender_id, payload.receiver_id, now))
     conn.commit()
+    cur.close()
     conn.close()
     return {"status": "pending"}
 
@@ -1831,8 +1834,10 @@ def create_connection_request(payload: ConnectRequestCreate):
 def respond_connection_request(conn_id: int, payload: ConnectAction):
     new_status = "accepted" if payload.action == "accept" else "declined"
     conn = get_db()
-    conn.execute("UPDATE connections SET status = ? WHERE id = ?", (new_status, conn_id))
+    cur = conn.cursor()
+    cur.execute("UPDATE connections SET status = %s WHERE id = %s", (new_status, conn_id))
     conn.commit()
+    cur.close()
     conn.close()
     return {"id": conn_id, "status": new_status}
 
@@ -1840,14 +1845,18 @@ def respond_connection_request(conn_id: int, payload: ConnectAction):
 @app.get("/api/private-messages")
 def get_private_messages(user_id: int, peer_id: int):
     conn = get_db()
-    if not are_connected(conn, user_id, peer_id):
+    cur = conn.cursor()
+    if not are_connected(cur, user_id, peer_id):
+        cur.close()
         conn.close()
         raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
-    rows = conn.execute("""
+    cur.execute("""
         SELECT * FROM private_messages
-        WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
+        WHERE (sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s)
         ORDER BY id ASC LIMIT 300
-    """, (user_id, peer_id, peer_id, user_id)).fetchall()
+    """, (user_id, peer_id, peer_id, user_id))
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -1857,38 +1866,43 @@ def send_private_message(payload: PrivateMessageCreate):
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
     conn = get_db()
-    if not are_connected(conn, payload.sender_id, payload.receiver_id):
+    cur = conn.cursor()
+    if not are_connected(cur, payload.sender_id, payload.receiver_id):
+        cur.close()
         conn.close()
         raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
     now = datetime.utcnow().strftime("%H:%M")
-    cur = conn.cursor()
     cur.execute("""
         INSERT INTO private_messages (sender_id, receiver_id, text, created_at)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
+        RETURNING *
     """, (payload.sender_id, payload.receiver_id, payload.text.strip(), now))
-    new_id = cur.lastrowid
+    row = cur.fetchone()
     conn.commit()
-    row = conn.execute("SELECT * FROM private_messages WHERE id = ?", (new_id,)).fetchone()
+    cur.close()
     conn.close()
     return dict(row)
 
 
-# GROUP ENDPOINTS
 @app.get("/api/groups")
 def list_user_groups(user_id: int):
     conn = get_db()
-    rows = conn.execute("""
+    cur = conn.cursor()
+    cur.execute("""
         SELECT g.* FROM groups g
         JOIN group_members gm ON g.id = gm.group_id
-        WHERE gm.member_id = ?
+        WHERE gm.member_id = %s
         ORDER BY g.id DESC
-    """, (user_id,)).fetchall()
+    """, (user_id,))
+    rows = cur.fetchall()
     result = []
     for r in rows:
         g_dict = dict(r)
-        m_rows = conn.execute("SELECT member_id FROM group_members WHERE group_id = ?", (r["id"],)).fetchall()
+        cur.execute("SELECT member_id FROM group_members WHERE group_id = %s", (r["id"],))
+        m_rows = cur.fetchall()
         g_dict["member_ids"] = [m["member_id"] for m in m_rows]
         result.append(g_dict)
+    cur.close()
     conn.close()
     return result
 
@@ -1902,21 +1916,23 @@ def create_group(payload: GroupCreate):
     cur = conn.cursor()
     cur.execute("""
         INSERT INTO groups (name, description, created_by, created_at)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
+        RETURNING *
     """, (payload.name.strip(), payload.description.strip(), payload.created_by, now))
-    group_id = cur.lastrowid
+    row = cur.fetchone()
+    group_id = row["id"]
 
     all_members = set([payload.created_by] + payload.member_ids)
     for mid in all_members:
         cur.execute("""
             INSERT INTO group_members (group_id, member_id, joined_at)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
         """, (group_id, mid, now))
 
     conn.commit()
-    row = conn.execute("SELECT * FROM groups WHERE id = ?", (group_id,)).fetchone()
     g_dict = dict(row)
     g_dict["member_ids"] = list(all_members)
+    cur.close()
     conn.close()
     return g_dict
 
@@ -1924,13 +1940,15 @@ def create_group(payload: GroupCreate):
 @app.post("/api/groups/{group_id}/members")
 def add_group_member(group_id: int, payload: GroupAddMember):
     conn = get_db()
-    if not is_group_member(conn, group_id, payload.member_id):
+    cur = conn.cursor()
+    if not is_group_member(cur, group_id, payload.member_id):
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
-        conn.execute(
-            "INSERT INTO group_members (group_id, member_id, joined_at) VALUES (?, ?, ?)",
+        cur.execute(
+            "INSERT INTO group_members (group_id, member_id, joined_at) VALUES (%s, %s, %s)",
             (group_id, payload.member_id, now)
         )
         conn.commit()
+    cur.close()
     conn.close()
     return {"status": "added"}
 
@@ -1938,14 +1956,18 @@ def add_group_member(group_id: int, payload: GroupAddMember):
 @app.get("/api/groups/{group_id}/messages")
 def get_group_messages(group_id: int, user_id: int):
     conn = get_db()
-    if not is_group_member(conn, group_id, user_id):
+    cur = conn.cursor()
+    if not is_group_member(cur, group_id, user_id):
+        cur.close()
         conn.close()
         raise HTTPException(status_code=403, detail="You are not a member of this group.")
-    rows = conn.execute("""
+    cur.execute("""
         SELECT * FROM group_messages
-        WHERE group_id = ?
+        WHERE group_id = %s
         ORDER BY id ASC LIMIT 300
-    """, (group_id,)).fetchall()
+    """, (group_id,))
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -1955,18 +1977,20 @@ def send_group_message(group_id: int, payload: GroupMessageCreate):
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
     conn = get_db()
-    if not is_group_member(conn, group_id, payload.sender_id):
+    cur = conn.cursor()
+    if not is_group_member(cur, group_id, payload.sender_id):
+        cur.close()
         conn.close()
         raise HTTPException(status_code=403, detail="You are not a member of this group.")
     now = datetime.utcnow().strftime("%H:%M")
-    cur = conn.cursor()
     cur.execute("""
         INSERT INTO group_messages (group_id, sender_id, text, created_at)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
+        RETURNING *
     """, (group_id, payload.sender_id, payload.text.strip(), now))
-    new_id = cur.lastrowid
+    row = cur.fetchone()
     conn.commit()
-    row = conn.execute("SELECT * FROM group_messages WHERE id = ?", (new_id,)).fetchone()
+    cur.close()
     conn.close()
     return dict(row)
 
@@ -1974,7 +1998,10 @@ def send_group_message(group_id: int, payload: GroupMessageCreate):
 @app.get("/api/jobs")
 def list_jobs():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM jobs ORDER BY id DESC")
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -1986,7 +2013,8 @@ def add_job(payload: JobCreate):
     cur = conn.cursor()
     cur.execute("""
         INSERT INTO jobs (title, company, location, job_type, posted_by, proof_contact, apply_info, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING *
     """, (
         payload.title.strip(),
         payload.company.strip(),
@@ -1997,9 +2025,9 @@ def add_job(payload: JobCreate):
         payload.apply_info.strip(),
         now,
     ))
-    new_id = cur.lastrowid
+    row = cur.fetchone()
     conn.commit()
-    row = conn.execute("SELECT * FROM jobs WHERE id = ?", (new_id,)).fetchone()
+    cur.close()
     conn.close()
     return dict(row)
 
@@ -2007,7 +2035,10 @@ def add_job(payload: JobCreate):
 @app.get("/api/collaborations")
 def list_collabs():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM collaborations ORDER BY id DESC").fetchall()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM collaborations ORDER BY id DESC")
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -2019,7 +2050,8 @@ def add_collab(payload: CollabCreate):
     cur = conn.cursor()
     cur.execute("""
         INSERT INTO collaborations (title, owner_name, institution, category, description, skills_needed, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        RETURNING *
     """, (
         payload.title.strip(),
         payload.owner_name.strip(),
@@ -2029,9 +2061,9 @@ def add_collab(payload: CollabCreate):
         payload.skills_needed.strip(),
         now,
     ))
-    new_id = cur.lastrowid
+    row = cur.fetchone()
     conn.commit()
-    row = conn.execute("SELECT * FROM collaborations WHERE id = ?", (new_id,)).fetchone()
+    cur.close()
     conn.close()
     return dict(row)
 
@@ -2039,7 +2071,10 @@ def add_collab(payload: CollabCreate):
 @app.get("/api/feed")
 def list_feed():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM feed_posts ORDER BY id DESC").fetchall()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM feed_posts ORDER BY id DESC")
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -2051,15 +2086,16 @@ def add_post(payload: PostCreate):
     cur = conn.cursor()
     cur.execute("""
         INSERT INTO feed_posts (author_name, badge, content, created_at)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
+        RETURNING *
     """, (
         payload.author_name.strip(),
         payload.badge.strip(),
         payload.content.strip(),
         now,
     ))
-    new_id = cur.lastrowid
+    row = cur.fetchone()
     conn.commit()
-    row = conn.execute("SELECT * FROM feed_posts WHERE id = ?", (new_id,)).fetchone()
+    cur.close()
     conn.close()
     return dict(row)

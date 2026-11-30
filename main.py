@@ -642,7 +642,7 @@ HTML_APP = """<!DOCTYPE html>
       </div>
 
       <div class="eyebrow">MSEC • MSSM • MCW UNIFIED NETWORK</div>
-      <h1>Connect, Accept & Chat Privately 1-to-1.</h1>
+      <h1>Connect, Accept & Chat 1-to-1.</h1>
 
       <div class="stats">
         <div class="stat-box">
@@ -696,21 +696,21 @@ HTML_APP = """<!DOCTYPE html>
         <div class="grid" id="requestsList"></div>
       </section>
 
-      <!-- PRIVATE 1-TO-1 CHAT TAB -->
+      <!-- 1-TO-1 CHAT TAB -->
       <section id="tab-chat" class="hidden">
         <div class="chat-layout">
           <div class="banner" style="margin-bottom:0;">
-            <span><strong>Private 1-to-1 Chat</strong> (Unlocked after Accept)</span>
+            <span><strong>1-to-1 Chat</strong> (Unlocked after Accept)</span>
           </div>
           <div class="chat-contacts" id="chatContacts"></div>
           <div class="chat-box">
             <div class="chat-header">
               <span id="privateChatTitle">Select an accepted connection above</span>
-              <span style="color:#86efac;font-size:11px;">🔒 1-to-1 Private</span>
+              <span style="color:#86efac;font-size:11px;">🔒 1-to-1</span>
             </div>
             <div class="chat-messages" id="chatMessages"></div>
             <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
-              <input id="chatInput" placeholder="Write a private message..." required disabled />
+              <input id="chatInput" placeholder="Write a 1-to-1 message..." required disabled />
               <button type="submit" id="chatSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
             </form>
           </div>
@@ -1012,7 +1012,7 @@ HTML_APP = """<!DOCTYPE html>
         return `<button class="btn-accept" onclick="respondConnection(${conn.id}, 'accept')">Accept ✓</button>`;
       }
       if (conn.status === 'accepted') {
-        return `<button class="connect-btn accepted" onclick="openPrivateChatWith(${m.id})">Private Chat 💬</button>`;
+        return `<button class="connect-btn accepted" onclick="openPrivateChatWith(${m.id})">1-to-1 Chat 💬</button>`;
       }
       return '';
     }
@@ -1114,7 +1114,7 @@ HTML_APP = """<!DOCTYPE html>
                   <div class="member-name">${peer.name}</div>
                   <div class="member-sub">${peer.institution} • ${peer.role_org}</div>
                 </div>
-                <button class="connect-btn accepted" onclick="openPrivateChatWith(${peer.id})">Private 1-to-1 Chat 💬</button>
+                <button class="connect-btn accepted" onclick="openPrivateChatWith(${peer.id})">1-to-1 Chat 💬</button>
               </div>
             </div>`;
         }).join('');
@@ -1176,7 +1176,7 @@ HTML_APP = """<!DOCTYPE html>
       renderChatContacts();
       const box = document.getElementById('chatMessages');
       if (!currentUser || !activePeerId) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Accept a connection request or wait for approval to start private 1-to-1 messaging.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Accept a connection request or wait for approval to start 1-to-1 messaging.</div>`;
         return;
       }
       const res = await fetch(`/api/private-messages?user_id=${currentUser.id}&peer_id=${activePeerId}`);
@@ -1184,7 +1184,7 @@ HTML_APP = """<!DOCTYPE html>
       privateMessages = await res.json();
 
       if (privateMessages.length === 0) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">You are connected! Say hello privately below.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">You are connected! Say hello 1-to-1 below.</div>`;
         return;
       }
       const wasAtBottom = box.scrollHeight - box.scrollTop <= box.clientHeight + 60;
@@ -1540,7 +1540,7 @@ def get_private_messages(user_id: int, peer_id: int):
     conn = get_db()
     if not are_connected(conn, user_id, peer_id):
         conn.close()
-        raise HTTPException(status_code=403, detail="Connection must be accepted before private chatting.")
+        raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
     rows = conn.execute("""
         SELECT * FROM private_messages
         WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
@@ -1557,7 +1557,7 @@ def send_private_message(payload: PrivateMessageCreate):
     conn = get_db()
     if not are_connected(conn, payload.sender_id, payload.receiver_id):
         conn.close()
-        raise HTTPException(status_code=403, detail="Connection must be accepted before private chatting.")
+        raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
     now = datetime.utcnow().strftime("%H:%M")
     cur = conn.cursor()
     cur.execute("""

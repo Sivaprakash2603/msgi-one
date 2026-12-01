@@ -247,9 +247,11 @@ def init_db():
             sender_id INTEGER NOT NULL,
             receiver_id INTEGER NOT NULL,
             text TEXT NOT NULL,
+            deleted_for INTEGER[] DEFAULT '{}',
             created_at TEXT NOT NULL
         )
     """)
+    cur.execute("ALTER TABLE private_messages ADD COLUMN IF NOT EXISTS deleted_for INTEGER[] DEFAULT '{}'")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS groups (
             id SERIAL PRIMARY KEY,
@@ -264,18 +266,24 @@ def init_db():
             id SERIAL PRIMARY KEY,
             group_id INTEGER NOT NULL,
             member_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'accepted',
+            invited_by INTEGER,
             joined_at TEXT NOT NULL
         )
     """)
+    cur.execute("ALTER TABLE group_members ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'accepted'")
+    cur.execute("ALTER TABLE group_members ADD COLUMN IF NOT EXISTS invited_by INTEGER")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS group_messages (
             id SERIAL PRIMARY KEY,
             group_id INTEGER NOT NULL,
             sender_id INTEGER NOT NULL,
             text TEXT NOT NULL,
+            deleted_for INTEGER[] DEFAULT '{}',
             created_at TEXT NOT NULL
         )
     """)
+    cur.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS deleted_for INTEGER[] DEFAULT '{}'")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS jobs (
             id SERIAL PRIMARY KEY,
@@ -362,6 +370,11 @@ class GroupCreate(BaseModel):
 
 class GroupAddMember(BaseModel):
     member_id: int
+    invited_by: Optional[int] = None
+
+
+class GroupInviteAction(BaseModel):
+    action: str
 
 
 class GroupMessageCreate(BaseModel):
@@ -413,7 +426,7 @@ def are_connected(cur, user_a: int, user_b: int) -> bool:
 
 def is_group_member(cur, group_id: int, user_id: int) -> bool:
     cur.execute(
-        "SELECT id FROM group_members WHERE group_id = %s AND member_id = %s",
+        "SELECT id FROM group_members WHERE group_id = %s AND member_id = %s AND status = 'accepted'",
         (group_id, user_id)
     )
     return cur.fetchone() is not None
@@ -506,7 +519,8 @@ HTML_APP = """<!DOCTYPE html>
     .brand-title { font-weight: 800; font-size: 16px; line-height: 1.1; }
     .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
     .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 11px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
-    .btn-danger-sm { background: #dc2626; color: #fff; border: none; border-radius: 8px; padding: 5px 9px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .btn-danger-sm { background: #dc2626; color: #fff; border: none; border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+    .btn-leave-sm { background: rgba(255,255,255,0.14); color: #fecaca; border: 1px solid rgba(254,202,202,0.4); border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
 
     .user-banner { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
     .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; padding: 4px 9px; border-radius: 999px; margin-bottom: 9px; }
@@ -584,12 +598,14 @@ HTML_APP = """<!DOCTYPE html>
     .modal-backdrop { position: fixed; inset: 0; background: rgba(7, 19, 38, 0.72); display: none; place-items: center; padding: 16px; z-index: 2000; }
     .modal-backdrop.open { display: grid; }
     .modal { background: #fff; width: 100%; max-width: 440px; border-radius: 16px; padding: 18px; max-height: 90vh; overflow-y: auto; }
-    .modal h2 { font-size: 17px; margin-bottom: 11px; color: var(--navy); }
+    .modal h2 { font-size: 17px; margin-bottom: 8px; color: var(--navy); }
     .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .checkbox-row input { width: auto; }
     .modal-actions { display: flex; gap: 9px; margin-top: 13px; }
     .btn-cancel { flex: 1; padding: 10px; border-radius: 11px; border: 1px solid #cbd5e1; background: #fff; font-weight: 700; cursor: pointer; }
     .btn-save { flex: 2; padding: 10px; border-radius: 11px; border: none; background: var(--gold); color: var(--navy); font-weight: 800; cursor: pointer; }
+    .del-choice-btn { width: 100%; padding: 12px; border-radius: 11px; border: 1px solid #e2e8f0; background: #f8fafc; color: var(--navy); font-weight: 800; font-size: 13.5px; cursor: pointer; text-align: center; }
+    .del-choice-btn.everyone { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
 
     .hidden { display: none !important; }
   </style>
@@ -753,7 +769,7 @@ HTML_APP = """<!DOCTYPE html>
 
       <section id="tab-requests" class="hidden">
         <div class="banner">
-          <span><strong>Incoming & Sent Connection Requests</strong></span>
+          <span><strong>Connection & Group Requests</strong></span>
           <button class="btn-gold" onclick="refreshAll()">↻ Refresh</button>
         </div>
         <div class="grid" id="requestsList"></div>
@@ -774,7 +790,7 @@ HTML_APP = """<!DOCTYPE html>
             <div class="chat-box">
               <div class="chat-header">
                 <span id="privateChatTitle">Select an accepted connection above</span>
-                <button type="button" id="clearPrivateChatBtn" class="btn-danger-sm hidden" onclick="clearPrivateChat()">🗑️ Clear Chat</button>
+                <button type="button" id="clearPrivateChatBtn" class="btn-danger-sm hidden" onclick="openClearDialog('private')">🗑️ Clear Chat</button>
               </div>
               <div class="chat-messages" id="chatMessages"></div>
               <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
@@ -792,13 +808,14 @@ HTML_APP = """<!DOCTYPE html>
             <div class="chat-contacts" id="groupChips"></div>
             <div class="chat-box">
               <div class="chat-header">
-                <div>
-                  <div id="groupChatTitle" style="font-weight:800;">Select or create a group</div>
-                  <div id="groupChatSubtitle" style="font-size:11px;color:#cbd5e1;"></div>
+                <div style="min-width:0;flex:1;">
+                  <div id="groupChatTitle" style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Select or create a group</div>
+                  <div id="groupChatSubtitle" style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
                 </div>
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <button type="button" id="clearGroupChatBtn" class="btn-danger-sm hidden" onclick="clearGroupChat()">🗑️ Clear</button>
-                  <button type="button" id="addGroupMemberBtn" class="btn-gold hidden" style="padding:5px 10px;font-size:11px;" onclick="openAddMemberModal()">+ Add Member</button>
+                <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+                  <button type="button" id="addGroupMemberBtn" class="btn-gold hidden" style="padding:5px 8px;font-size:10.5px;" onclick="openAddMemberModal()">+ Add</button>
+                  <button type="button" id="clearGroupChatBtn" class="btn-danger-sm hidden" onclick="openClearDialog('group')">🗑️ Clear</button>
+                  <button type="button" id="leaveGroupBtn" class="btn-leave-sm hidden" onclick="leaveActiveGroup()">Leave</button>
                 </div>
               </div>
               <div class="chat-messages" id="groupMessages"></div>
@@ -849,17 +866,30 @@ HTML_APP = """<!DOCTYPE html>
     </nav>
   </div>
 
+  <!-- Delete Message / Clear Chat Dialog -->
+  <div class="modal-backdrop" id="deleteDialogModal">
+    <div class="modal" style="max-width:360px;">
+      <h2 id="deleteDialogTitle">Delete Message?</h2>
+      <p id="deleteDialogDesc" style="font-size:12.5px;color:var(--muted);margin-bottom:13px;">Choose how you want to delete this message:</p>
+      <div class="form-grid">
+        <button type="button" class="del-choice-btn" onclick="executeDeleteChoice('me')">Delete for Me</button>
+        <button type="button" id="delEveryoneBtn" class="del-choice-btn everyone" onclick="executeDeleteChoice('everyone')">Delete for Everyone</button>
+        <button type="button" class="btn-cancel" style="width:100%;" onclick="closeModal('deleteDialogModal')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="createGroupModal">
     <div class="modal">
       <h2>Create New Group</h2>
       <form class="form-grid" onsubmit="createGroup(event)">
         <input id="gName" placeholder="Group Name (e.g., MSEC IT '30 or Project Team)" required />
         <input id="gDesc" placeholder="Group Topic / Purpose (optional)" />
-        <div style="font-size:12px;font-weight:700;color:var(--navy);">Add Members from Your Connections:</div>
+        <div style="font-size:12px;font-weight:700;color:var(--navy);">Invite Members (They will receive Accept / Reject):</div>
         <div class="member-pick-list" id="groupMemberChecklist"></div>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('createGroupModal')">Cancel</button>
-          <button type="submit" class="btn-save">Create Group</button>
+          <button type="submit" class="btn-save">Create & Send Invites</button>
         </div>
       </form>
     </div>
@@ -867,12 +897,13 @@ HTML_APP = """<!DOCTYPE html>
 
   <div class="modal-backdrop" id="addMemberModal">
     <div class="modal">
-      <h2>Add Member to Group</h2>
+      <h2>Invite Member to Group</h2>
       <form class="form-grid" onsubmit="addMemberToActiveGroup(event)">
         <select id="addMemberSelect" required></select>
+        <div style="font-size:11.5px;color:var(--muted);">The selected member will receive a group invitation with Accept / Reject options in their Requests tab.</div>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('addMemberModal')">Cancel</button>
-          <button type="submit" class="btn-save">Add to Group</button>
+          <button type="submit" class="btn-save">Send Group Invite</button>
         </div>
       </form>
     </div>
@@ -940,6 +971,7 @@ HTML_APP = """<!DOCTYPE html>
     let connections = [];
     let privateMessages = [];
     let myGroups = [];
+    let groupInvites = [];
     let groupMessages = [];
     let jobs = [];
     let collabs = [];
@@ -949,6 +981,9 @@ HTML_APP = """<!DOCTYPE html>
     let chatMode = '1to1';
     let map = null;
     let markersLayer = null;
+
+    // Pending delete action target
+    let deleteTarget = null; // { kind: 'private_msg'|'group_msg'|'private_clear'|'group_clear', id: number|null, canEveryone: boolean }
 
     function switchAuthMode(mode) {
       const isSignIn = mode === 'signin';
@@ -1123,6 +1158,15 @@ HTML_APP = """<!DOCTYPE html>
       await refreshAll();
     }
 
+    async function respondGroupInvite(inviteId, action) {
+      await fetch(`/api/group-invites/${inviteId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      await refreshAll();
+    }
+
     function openPrivateChatWith(peerId) {
       activePeerId = peerId;
       switchTab('chat');
@@ -1208,17 +1252,48 @@ HTML_APP = """<!DOCTYPE html>
         (c.sender_id === currentUser.id || c.receiver_id === currentUser.id) && c.status === 'accepted'
       );
 
+      const totalIncomingCount = incoming.length + groupInvites.length;
       const badge = document.getElementById('reqBadge');
-      if (incoming.length > 0) {
-        badge.textContent = incoming.length;
+      if (totalIncomingCount > 0) {
+        badge.textContent = totalIncomingCount;
         badge.classList.remove('hidden');
       } else {
         badge.classList.add('hidden');
       }
 
       let html = '';
+
+      if (groupInvites.length > 0) {
+        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);">Group Invitations (${groupInvites.length})</div>`;
+        html += groupInvites.map(inv => {
+          const inviter = members.find(m => m.id === (inv.invited_by || inv.created_by));
+          const inviterName = inviter ? inviter.name : 'An MSGI member';
+          return `
+            <div class="card">
+              <div class="card-top">
+                <div class="avatar" style="background:var(--gold);color:var(--navy);">👥</div>
+                <div class="member-info">
+                  <div class="member-name">${inv.group_name}</div>
+                  <div class="member-sub">Invited by ${inviterName}</div>
+                </div>
+                <span class="role-pill">Group Invite</span>
+              </div>
+              <div class="meta">
+                <div>${inv.description || 'MSGI One Group'}</div>
+              </div>
+              <div class="card-footer">
+                <span>Accept to join group chat</span>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn-accept" onclick="respondGroupInvite(${inv.invite_id}, 'accept')">✓ Accept</button>
+                  <button class="btn-decline" onclick="respondGroupInvite(${inv.invite_id}, 'decline')">✕ Reject</button>
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+      }
+
       if (incoming.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);">Incoming Requests (${incoming.length})</div>`;
+        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);margin-top:4px;">Incoming Connection Requests (${incoming.length})</div>`;
         html += incoming.map(c => {
           const sender = members.find(m => m.id === c.sender_id);
           if (!sender) return '';
@@ -1236,7 +1311,7 @@ HTML_APP = """<!DOCTYPE html>
                 <span>Wants to connect with you</span>
                 <div style="display:flex;gap:6px;">
                   <button class="btn-accept" onclick="respondConnection(${c.id}, 'accept')">✓ Accept</button>
-                  <button class="btn-decline" onclick="respondConnection(${c.id}, 'decline')">✕ Decline</button>
+                  <button class="btn-decline" onclick="respondConnection(${c.id}, 'decline')">✕ Reject</button>
                 </div>
               </div>
             </div>`;
@@ -1281,7 +1356,50 @@ HTML_APP = """<!DOCTYPE html>
         }).join('');
       }
 
-      list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No connection requests yet. Go to <strong>Directory</strong> and click <strong>Connect →</strong> on any member!</div>`;
+      list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No pending requests or group invites yet. Go to <strong>Directory</strong> and click <strong>Connect →</strong> on any member!</div>`;
+    }
+
+    // Open Delete Modal for individual message or clear chat
+    function openMsgDeleteDialog(kind, msgId, isSenderOrAdmin) {
+      deleteTarget = { kind, id: msgId, canEveryone: isSenderOrAdmin };
+      document.getElementById('deleteDialogTitle').textContent = 'Delete Message?';
+      document.getElementById('deleteDialogDesc').textContent = isSenderOrAdmin
+        ? 'Delete only from your screen or permanently for everyone:'
+        : 'Remove this message from your view:';
+      document.getElementById('delEveryoneBtn').classList.toggle('hidden', !isSenderOrAdmin);
+      openModal('deleteDialogModal');
+    }
+
+    function openClearDialog(scope) {
+      const grp = scope === 'group' ? myGroups.find(g => g.id === activeGroupId) : null;
+      const canEveryone = scope === 'private' ? true : (grp && grp.created_by === currentUser.id);
+      deleteTarget = { kind: scope === 'private' ? 'private_clear' : 'group_clear', id: null, canEveryone };
+      document.getElementById('deleteDialogTitle').textContent = scope === 'private' ? 'Clear 1-to-1 Chat?' : 'Clear Group Chat?';
+      document.getElementById('deleteDialogDesc').textContent = canEveryone
+        ? 'Clear chat history only for you, or delete all messages for everyone:'
+        : 'Clear group messages from your view:';
+      document.getElementById('delEveryoneBtn').classList.toggle('hidden', !canEveryone);
+      openModal('deleteDialogModal');
+    }
+
+    async function executeDeleteChoice(mode) {
+      if (!deleteTarget || !currentUser) return;
+      const target = deleteTarget;
+      closeModal('deleteDialogModal');
+
+      if (target.kind === 'private_msg') {
+        await fetch(`/api/private-messages/${target.id}?user_id=${currentUser.id}&mode=${mode}`, { method: 'DELETE' });
+        await loadPrivateMessages();
+      } else if (target.kind === 'group_msg') {
+        await fetch(`/api/groups/${activeGroupId}/messages/${target.id}?user_id=${currentUser.id}&mode=${mode}`, { method: 'DELETE' });
+        await loadGroupMessages();
+      } else if (target.kind === 'private_clear') {
+        await fetch(`/api/private-messages?user_id=${currentUser.id}&peer_id=${activePeerId}&mode=${mode}`, { method: 'DELETE' });
+        await loadPrivateMessages();
+      } else if (target.kind === 'group_clear') {
+        await fetch(`/api/groups/${activeGroupId}/messages?user_id=${currentUser.id}&mode=${mode}`, { method: 'DELETE' });
+        await loadGroupMessages();
+      }
     }
 
     function renderChatContacts() {
@@ -1333,9 +1451,7 @@ HTML_APP = """<!DOCTYPE html>
         const isMine = msg.sender_id === currentUser.id;
         const senderObj = members.find(m => m.id === msg.sender_id);
         const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
-        const delBtn = isMine
-          ? `<button type="button" class="msg-del-btn" title="Delete message" onclick="deletePrivateMessage(${msg.id})">🗑️</button>`
-          : '';
+        const delBtn = `<button type="button" class="msg-del-btn" title="Delete message" onclick="openMsgDeleteDialog('private_msg', ${msg.id}, ${isMine})">🗑️</button>`;
         return `
           <div class="msg-bubble ${isMine ? 'mine' : ''}">
             <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span>${delBtn}</div>
@@ -1358,28 +1474,11 @@ HTML_APP = """<!DOCTYPE html>
       await loadPrivateMessages();
     }
 
-    async function deletePrivateMessage(msgId) {
-      if (!currentUser) return;
-      await fetch(`/api/private-messages/${msgId}?user_id=${currentUser.id}`, {
-        method: 'DELETE'
-      });
-      await loadPrivateMessages();
-    }
-
-    async function clearPrivateChat() {
-      if (!currentUser || !activePeerId) return;
-      if (!confirm('Delete all messages in this 1-to-1 chat?')) return;
-      await fetch(`/api/private-messages?user_id=${currentUser.id}&peer_id=${activePeerId}`, {
-        method: 'DELETE'
-      });
-      await loadPrivateMessages();
-    }
-
     function openCreateGroupModal() {
       const peers = getConnectedPeers();
       const list = document.getElementById('groupMemberChecklist');
       if (peers.length === 0) {
-        list.innerHTML = `<div style="font-size:12px;color:var(--muted);">You can create the group now and add members after connecting with them in Directory.</div>`;
+        list.innerHTML = `<div style="font-size:12px;color:var(--muted);">You can create the group now and invite members after connecting with them in Directory.</div>`;
       } else {
         list.innerHTML = peers.map(p => `
           <label class="member-pick-item">
@@ -1417,11 +1516,11 @@ HTML_APP = """<!DOCTYPE html>
     function openAddMemberModal() {
       const grp = myGroups.find(g => g.id === activeGroupId);
       if (!grp) return;
-      const existingIds = grp.member_ids || [];
+      const existingIds = [...(grp.member_ids || []), ...(grp.pending_member_ids || [])];
       const available = getConnectedPeers().filter(p => !existingIds.includes(p.id));
       const sel = document.getElementById('addMemberSelect');
       if (available.length === 0) {
-        sel.innerHTML = `<option value="">All your accepted connections are already in this group</option>`;
+        sel.innerHTML = `<option value="">All your accepted connections are already invited or in this group</option>`;
       } else {
         sel.innerHTML = available.map(p => `<option value="${p.id}">${p.name} (${p.institution} ${p.batch})</option>`).join('');
       }
@@ -1435,9 +1534,21 @@ HTML_APP = """<!DOCTYPE html>
       await fetch(`/api/groups/${activeGroupId}/members`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ member_id: memberId })
+        body: JSON.stringify({ member_id: memberId, invited_by: currentUser.id })
       });
       closeModal('addMemberModal');
+      await refreshAll();
+      await loadGroupMessages();
+    }
+
+    async function leaveActiveGroup() {
+      if (!currentUser || !activeGroupId) return;
+      const grp = myGroups.find(g => g.id === activeGroupId);
+      if (!confirm(`Are you sure you want to leave "${grp ? grp.name : 'this group'}"?`)) return;
+      await fetch(`/api/groups/${activeGroupId}/members/${currentUser.id}`, {
+        method: 'DELETE'
+      });
+      activeGroupId = 0;
       await refreshAll();
       await loadGroupMessages();
     }
@@ -1451,11 +1562,12 @@ HTML_APP = """<!DOCTYPE html>
     function renderGroupChips() {
       const bar = document.getElementById('groupChips');
       if (myGroups.length === 0) {
-        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No groups yet. Click <strong>+ New Group</strong> to start one!</div>`;
+        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No active groups yet. Create one using <strong>+ New Group</strong> or accept a group invite in <strong>Requests</strong>!</div>`;
         document.getElementById('groupChatTitle').textContent = 'No Group Selected';
         document.getElementById('groupChatSubtitle').textContent = '';
         document.getElementById('addGroupMemberBtn').classList.add('hidden');
         document.getElementById('clearGroupChatBtn').classList.add('hidden');
+        document.getElementById('leaveGroupBtn').classList.add('hidden');
         document.getElementById('groupInput').disabled = true;
         document.getElementById('groupSendBtn').disabled = true;
         return;
@@ -1475,10 +1587,13 @@ HTML_APP = """<!DOCTYPE html>
           .map(mid => members.find(m => m.id === mid))
           .filter(Boolean)
           .map(m => m.name.split(' ')[0]);
+        const pendingCount = (activeGrp.pending_member_ids || []).length;
+        const pendingNote = pendingCount > 0 ? ` • ${pendingCount} pending` : '';
         document.getElementById('groupChatTitle').textContent = activeGrp.name;
-        document.getElementById('groupChatSubtitle').textContent = `${names.length} members: ${names.join(', ')}`;
+        document.getElementById('groupChatSubtitle').textContent = `${names.length} joined: ${names.join(', ')}${pendingNote}`;
         document.getElementById('addGroupMemberBtn').classList.remove('hidden');
-        document.getElementById('clearGroupChatBtn').classList.toggle('hidden', activeGrp.created_by !== currentUser.id);
+        document.getElementById('clearGroupChatBtn').classList.remove('hidden');
+        document.getElementById('leaveGroupBtn').classList.remove('hidden');
         document.getElementById('groupInput').disabled = false;
         document.getElementById('groupSendBtn').disabled = false;
       }
@@ -1488,7 +1603,7 @@ HTML_APP = """<!DOCTYPE html>
       renderGroupChips();
       const box = document.getElementById('groupMessages');
       if (!currentUser || !activeGroupId) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Create a group using <strong>+ New Group</strong> above to chat with multiple connections together.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Create a group using <strong>+ New Group</strong> above or accept an invitation in <strong>Requests</strong>.</div>`;
         return;
       }
       const res = await fetch(`/api/groups/${activeGroupId}/messages?user_id=${currentUser.id}`);
@@ -1496,17 +1611,18 @@ HTML_APP = """<!DOCTYPE html>
       groupMessages = await res.json();
 
       if (groupMessages.length === 0) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Group created! Send the first message below.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Group ready! Send the first message below.</div>`;
         return;
       }
+      const activeGrp = myGroups.find(g => g.id === activeGroupId);
+      const isCreator = activeGrp && activeGrp.created_by === currentUser.id;
       const wasAtBottom = box.scrollHeight - box.scrollTop <= box.clientHeight + 60;
       box.innerHTML = groupMessages.map(msg => {
         const isMine = msg.sender_id === currentUser.id;
+        const canEveryone = isMine || isCreator;
         const senderObj = members.find(m => m.id === msg.sender_id);
         const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
-        const delBtn = isMine
-          ? `<button type="button" class="msg-del-btn" title="Delete message" onclick="deleteGroupMessage(${msg.id})">🗑️</button>`
-          : '';
+        const delBtn = `<button type="button" class="msg-del-btn" title="Delete message" onclick="openMsgDeleteDialog('group_msg', ${msg.id}, ${canEveryone})">🗑️</button>`;
         return `
           <div class="msg-bubble ${isMine ? 'mine' : ''}">
             <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span>${delBtn}</div>
@@ -1526,23 +1642,6 @@ HTML_APP = """<!DOCTYPE html>
         body: JSON.stringify({ group_id: activeGroupId, sender_id: currentUser.id, text })
       });
       document.getElementById('groupInput').value = '';
-      await loadGroupMessages();
-    }
-
-    async function deleteGroupMessage(msgId) {
-      if (!currentUser || !activeGroupId) return;
-      await fetch(`/api/groups/${activeGroupId}/messages/${msgId}?user_id=${currentUser.id}`, {
-        method: 'DELETE'
-      });
-      await loadGroupMessages();
-    }
-
-    async function clearGroupChat() {
-      if (!currentUser || !activeGroupId) return;
-      if (!confirm('Clear all messages in this group?')) return;
-      await fetch(`/api/groups/${activeGroupId}/messages?user_id=${currentUser.id}`, {
-        method: 'DELETE'
-      });
       await loadGroupMessages();
     }
 
@@ -1627,10 +1726,11 @@ HTML_APP = """<!DOCTYPE html>
 
     async function refreshAll() {
       if (!currentUser) return;
-      const [mRes, connRes, grpRes, jRes, cRes, pRes] = await Promise.all([
+      const [mRes, connRes, grpRes, invRes, jRes, cRes, pRes] = await Promise.all([
         fetch('/api/members'),
         fetch('/api/connections'),
         fetch(`/api/groups?user_id=${currentUser.id}`),
+        fetch(`/api/group-invites?user_id=${currentUser.id}`),
         fetch('/api/jobs'),
         fetch('/api/collaborations'),
         fetch('/api/feed')
@@ -1638,6 +1738,7 @@ HTML_APP = """<!DOCTYPE html>
       members = await mRes.json();
       connections = await connRes.json();
       myGroups = await grpRes.json();
+      groupInvites = await invRes.json();
       jobs = await jRes.json();
       collabs = await cRes.json();
       posts = await pRes.json();
@@ -1901,9 +2002,10 @@ def get_private_messages(user_id: int, peer_id: int):
         raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
     cur.execute("""
         SELECT * FROM private_messages
-        WHERE (sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s)
+        WHERE ((sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s))
+          AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
         ORDER BY id ASC LIMIT 300
-    """, (user_id, peer_id, peer_id, user_id))
+    """, (user_id, peer_id, peer_id, user_id, user_id))
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -1922,8 +2024,8 @@ def send_private_message(payload: PrivateMessageCreate):
         raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
     now = datetime.utcnow().strftime("%H:%M")
     cur.execute("""
-        INSERT INTO private_messages (sender_id, receiver_id, text, created_at)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO private_messages (sender_id, receiver_id, text, deleted_for, created_at)
+        VALUES (%s, %s, %s, '{}', %s)
         RETURNING *
     """, (payload.sender_id, payload.receiver_id, payload.text.strip(), now))
     row = cur.fetchone()
@@ -1934,28 +2036,48 @@ def send_private_message(payload: PrivateMessageCreate):
 
 
 @app.delete("/api/private-messages/{msg_id}")
-def delete_private_message(msg_id: int, user_id: int):
+def delete_private_message(msg_id: int, user_id: int, mode: str = "everyone"):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("DELETE FROM private_messages WHERE id = %s AND sender_id = %s", (msg_id, user_id))
+    if mode == "me":
+        cur.execute("""
+            UPDATE private_messages
+            SET deleted_for = array_append(COALESCE(deleted_for, '{}'), %s)
+            WHERE id = %s
+              AND (sender_id = %s OR receiver_id = %s)
+              AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
+        """, (user_id, msg_id, user_id, user_id, user_id))
+    else:
+        cur.execute(
+            "DELETE FROM private_messages WHERE id = %s AND sender_id = %s",
+            (msg_id, user_id)
+        )
     conn.commit()
     cur.close()
     conn.close()
-    return {"status": "deleted"}
+    return {"status": "deleted", "mode": mode}
 
 
 @app.delete("/api/private-messages")
-def clear_private_chat(user_id: int, peer_id: int):
+def clear_private_chat(user_id: int, peer_id: int, mode: str = "me"):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("""
-        DELETE FROM private_messages
-        WHERE (sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s)
-    """, (user_id, peer_id, peer_id, user_id))
+    if mode == "everyone":
+        cur.execute("""
+            DELETE FROM private_messages
+            WHERE (sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s)
+        """, (user_id, peer_id, peer_id, user_id))
+    else:
+        cur.execute("""
+            UPDATE private_messages
+            SET deleted_for = array_append(COALESCE(deleted_for, '{}'), %s)
+            WHERE ((sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s))
+              AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
+        """, (user_id, user_id, peer_id, peer_id, user_id, user_id))
     conn.commit()
     cur.close()
     conn.close()
-    return {"status": "cleared"}
+    return {"status": "cleared", "mode": mode}
 
 
 @app.get("/api/groups")
@@ -1965,20 +2087,63 @@ def list_user_groups(user_id: int):
     cur.execute("""
         SELECT g.* FROM groups g
         JOIN group_members gm ON g.id = gm.group_id
-        WHERE gm.member_id = %s
+        WHERE gm.member_id = %s AND gm.status = 'accepted'
         ORDER BY g.id DESC
     """, (user_id,))
     rows = cur.fetchall()
     result = []
     for r in rows:
         g_dict = dict(r)
-        cur.execute("SELECT member_id FROM group_members WHERE group_id = %s", (r["id"],))
+        cur.execute("SELECT member_id FROM group_members WHERE group_id = %s AND status = 'accepted'", (r["id"],))
         m_rows = cur.fetchall()
         g_dict["member_ids"] = [m["member_id"] for m in m_rows]
+        cur.execute("SELECT member_id FROM group_members WHERE group_id = %s AND status = 'pending'", (r["id"],))
+        p_rows = cur.fetchall()
+        g_dict["pending_member_ids"] = [p["member_id"] for p in p_rows]
         result.append(g_dict)
     cur.close()
     conn.close()
     return result
+
+
+@app.get("/api/group-invites")
+def list_group_invites(user_id: int):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT gm.id AS invite_id, gm.group_id, gm.invited_by, gm.joined_at,
+               g.name AS group_name, g.description, g.created_by
+        FROM group_members gm
+        JOIN groups g ON g.id = gm.group_id
+        WHERE gm.member_id = %s AND gm.status = 'pending'
+        ORDER BY gm.id DESC
+    """, (user_id,))
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+@app.post("/api/group-invites/{invite_id}")
+def respond_group_invite(invite_id: int, payload: GroupInviteAction):
+    conn = get_db()
+    cur = conn.cursor()
+    if payload.action == "accept":
+        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+        cur.execute(
+            "UPDATE group_members SET status = 'accepted', joined_at = %s WHERE id = %s",
+            (now, invite_id)
+        )
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {"invite_id": invite_id, "status": "accepted"}
+    else:
+        cur.execute("DELETE FROM group_members WHERE id = %s", (invite_id,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        return {"invite_id": invite_id, "status": "declined"}
 
 
 @app.post("/api/groups")
@@ -1996,16 +2161,22 @@ def create_group(payload: GroupCreate):
     row = cur.fetchone()
     group_id = row["id"]
 
-    all_members = set([payload.created_by] + payload.member_ids)
-    for mid in all_members:
+    cur.execute("""
+        INSERT INTO group_members (group_id, member_id, status, invited_by, joined_at)
+        VALUES (%s, %s, 'accepted', %s, %s)
+    """, (group_id, payload.created_by, payload.created_by, now))
+
+    invited_ids = [mid for mid in set(payload.member_ids) if mid != payload.created_by]
+    for mid in invited_ids:
         cur.execute("""
-            INSERT INTO group_members (group_id, member_id, joined_at)
-            VALUES (%s, %s, %s)
-        """, (group_id, mid, now))
+            INSERT INTO group_members (group_id, member_id, status, invited_by, joined_at)
+            VALUES (%s, %s, 'pending', %s, %s)
+        """, (group_id, mid, payload.created_by, now))
 
     conn.commit()
     g_dict = dict(row)
-    g_dict["member_ids"] = list(all_members)
+    g_dict["member_ids"] = [payload.created_by]
+    g_dict["pending_member_ids"] = invited_ids
     cur.close()
     conn.close()
     return g_dict
@@ -2015,16 +2186,49 @@ def create_group(payload: GroupCreate):
 def add_group_member(group_id: int, payload: GroupAddMember):
     conn = get_db()
     cur = conn.cursor()
-    if not is_group_member(cur, group_id, payload.member_id):
+    cur.execute(
+        "SELECT id, status FROM group_members WHERE group_id = %s AND member_id = %s",
+        (group_id, payload.member_id)
+    )
+    existing = cur.fetchone()
+    if not existing:
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
         cur.execute(
-            "INSERT INTO group_members (group_id, member_id, joined_at) VALUES (%s, %s, %s)",
-            (group_id, payload.member_id, now)
+            "INSERT INTO group_members (group_id, member_id, status, invited_by, joined_at) VALUES (%s, %s, 'pending', %s, %s)",
+            (group_id, payload.member_id, payload.invited_by, now)
         )
         conn.commit()
     cur.close()
     conn.close()
-    return {"status": "added"}
+    return {"status": "invited"}
+
+
+@app.delete("/api/groups/{group_id}/members/{member_id}")
+def leave_group(group_id: int, member_id: int):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM group_members WHERE group_id = %s AND member_id = %s",
+        (group_id, member_id)
+    )
+    cur.execute(
+        "SELECT member_id FROM group_members WHERE group_id = %s AND status = 'accepted' ORDER BY id ASC LIMIT 1",
+        (group_id,)
+    )
+    remaining = cur.fetchone()
+    if not remaining:
+        cur.execute("DELETE FROM group_members WHERE group_id = %s", (group_id,))
+        cur.execute("DELETE FROM group_messages WHERE group_id = %s", (group_id,))
+        cur.execute("DELETE FROM groups WHERE id = %s", (group_id,))
+    else:
+        cur.execute("SELECT created_by FROM groups WHERE id = %s", (group_id,))
+        grp = cur.fetchone()
+        if grp and grp["created_by"] == member_id:
+            cur.execute("UPDATE groups SET created_by = %s WHERE id = %s", (remaining["member_id"], group_id))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "left"}
 
 
 @app.get("/api/groups/{group_id}/messages")
@@ -2034,12 +2238,13 @@ def get_group_messages(group_id: int, user_id: int):
     if not is_group_member(cur, group_id, user_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="You are not a member of this group.")
+        raise HTTPException(status_code=403, detail="You must accept the group invitation before viewing messages.")
     cur.execute("""
         SELECT * FROM group_messages
         WHERE group_id = %s
+          AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
         ORDER BY id ASC LIMIT 300
-    """, (group_id,))
+    """, (group_id, user_id))
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -2055,11 +2260,11 @@ def send_group_message(group_id: int, payload: GroupMessageCreate):
     if not is_group_member(cur, group_id, payload.sender_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="You are not a member of this group.")
+        raise HTTPException(status_code=403, detail="You must accept the group invitation before sending messages.")
     now = datetime.utcnow().strftime("%H:%M")
     cur.execute("""
-        INSERT INTO group_messages (group_id, sender_id, text, created_at)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO group_messages (group_id, sender_id, text, deleted_for, created_at)
+        VALUES (%s, %s, %s, '{}', %s)
         RETURNING *
     """, (group_id, payload.sender_id, payload.text.strip(), now))
     row = cur.fetchone()
@@ -2070,34 +2275,64 @@ def send_group_message(group_id: int, payload: GroupMessageCreate):
 
 
 @app.delete("/api/groups/{group_id}/messages/{msg_id}")
-def delete_group_message(group_id: int, msg_id: int, user_id: int):
+def delete_group_message(group_id: int, msg_id: int, user_id: int, mode: str = "me"):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute(
-        "DELETE FROM group_messages WHERE id = %s AND group_id = %s AND sender_id = %s",
-        (msg_id, group_id, user_id)
-    )
+    if not is_group_member(cur, group_id, user_id):
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=403, detail="Not a member of this group.")
+    if mode == "me":
+        cur.execute("""
+            UPDATE group_messages
+            SET deleted_for = array_append(COALESCE(deleted_for, '{}'), %s)
+            WHERE id = %s AND group_id = %s
+              AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
+        """, (user_id, msg_id, group_id, user_id))
+    else:
+        cur.execute("SELECT created_by FROM groups WHERE id = %s", (group_id,))
+        grp = cur.fetchone()
+        is_creator = grp and grp["created_by"] == user_id
+        if is_creator:
+            cur.execute("DELETE FROM group_messages WHERE id = %s AND group_id = %s", (msg_id, group_id))
+        else:
+            cur.execute(
+                "DELETE FROM group_messages WHERE id = %s AND group_id = %s AND sender_id = %s",
+                (msg_id, group_id, user_id)
+            )
     conn.commit()
     cur.close()
     conn.close()
-    return {"status": "deleted"}
+    return {"status": "deleted", "mode": mode}
 
 
 @app.delete("/api/groups/{group_id}/messages")
-def clear_group_messages(group_id: int, user_id: int):
+def clear_group_messages(group_id: int, user_id: int, mode: str = "me"):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("SELECT created_by FROM groups WHERE id = %s", (group_id,))
-    grp = cur.fetchone()
-    if not grp or grp["created_by"] != user_id:
+    if not is_group_member(cur, group_id, user_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="Only the group creator can clear group chat.")
-    cur.execute("DELETE FROM group_messages WHERE group_id = %s", (group_id,))
+        raise HTTPException(status_code=403, detail="Not a member of this group.")
+    if mode == "everyone":
+        cur.execute("SELECT created_by FROM groups WHERE id = %s", (group_id,))
+        grp = cur.fetchone()
+        if not grp or grp["created_by"] != user_id:
+            cur.close()
+            conn.close()
+            raise HTTPException(status_code=403, detail="Only the group creator can clear messages for everyone.")
+        cur.execute("DELETE FROM group_messages WHERE group_id = %s", (group_id,))
+    else:
+        cur.execute("""
+            UPDATE group_messages
+            SET deleted_for = array_append(COALESCE(deleted_for, '{}'), %s)
+            WHERE group_id = %s
+              AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
+        """, (user_id, group_id, user_id))
     conn.commit()
     cur.close()
     conn.close()
-    return {"status": "cleared"}
+    return {"status": "cleared", "mode": mode}
 
 
 @app.get("/api/jobs")

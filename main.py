@@ -398,6 +398,7 @@ class PostCreate(BaseModel):
 def sanitize_member(row) -> dict:
     d = dict(row)
     d.pop("password_hash", None)
+    d.pop("auth_identifier", None)
     return d
 
 
@@ -505,6 +506,7 @@ HTML_APP = """<!DOCTYPE html>
     .brand-title { font-weight: 800; font-size: 16px; line-height: 1.1; }
     .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
     .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 11px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .btn-danger-sm { background: #dc2626; color: #fff; border: none; border-radius: 8px; padding: 5px 9px; font-size: 11px; font-weight: 700; cursor: pointer; }
 
     .user-banner { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
     .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; padding: 4px 9px; border-radius: 999px; margin-bottom: 9px; }
@@ -529,7 +531,7 @@ HTML_APP = """<!DOCTYPE html>
     .role-pill { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #fef3c7; color: #92400e; }
     .role-pill.alumni { background: #e0f2fe; color: #075985; }
     .role-pill.job { background: #dcfce7; color: #166534; }
-    .proof-badge { display: inline-flex; align-items: center; gap: 5px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 8px; text-decoration: none; margin-top: 6px; }
+    .proof-badge { display: inline-flex; align-items: center; gap: 5px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 8px; margin-top: 6px; }
     .proof-badge.github { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
     .proof-badge.apple { background: #1e293b; color: #fff; border-color: #0f172a; }
     .meta { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
@@ -566,7 +568,8 @@ HTML_APP = """<!DOCTYPE html>
     .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; background: #f8fafc; }
     .msg-bubble { max-width: 82%; padding: 9px 12px; border-radius: 13px; font-size: 13px; line-height: 1.4; background: #fff; border: 1px solid #e2e8f0; align-self: flex-start; }
     .msg-bubble.mine { background: #fef3c7; border-color: #fcd34d; align-self: flex-end; }
-    .msg-meta { font-size: 11px; font-weight: 700; color: var(--navy); margin-bottom: 3px; }
+    .msg-meta { font-size: 11px; font-weight: 700; color: var(--navy); margin-bottom: 3px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .msg-del-btn { background: none; border: none; color: #b91c1c; font-size: 12px; cursor: pointer; padding: 0 2px; }
     .chat-compose { padding: 10px; background: #fff; border-top: 1px solid #e2e8f0; display: flex; gap: 7px; }
 
     .member-pick-list { max-height: 180px; overflow-y: auto; border: 1px solid #d8e0ec; border-radius: 11px; padding: 8px; display: grid; gap: 7px; background: #f8fafc; }
@@ -700,7 +703,7 @@ HTML_APP = """<!DOCTYPE html>
           <strong id="loggedUserName">Member</strong>
           <div id="loggedUserSub" style="font-size:11px;color:#cbd5e1;">Verified Account</div>
         </div>
-        <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;" id="loggedUserBadge">Gmail</span>
+        <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;" id="loggedUserBadge">✓ Verified</span>
       </div>
 
       <div class="eyebrow">MSEC • MSSM • MCW UNIFIED NETWORK</div>
@@ -725,7 +728,7 @@ HTML_APP = """<!DOCTYPE html>
     <main class="container">
       <section id="tab-directory">
         <div class="filter-card">
-          <input type="text" id="searchInput" placeholder="Search name, company, city, GitHub, Apple ID..." oninput="renderDirectory()" />
+          <input type="text" id="searchInput" placeholder="Search name, role, company, or city..." oninput="renderDirectory()" />
           <select id="instFilter" onchange="renderDirectory()">
             <option value="">All Institutions (MSEC, MSSM, MCW)</option>
             <option value="MSEC">MSEC (Engineering)</option>
@@ -771,7 +774,7 @@ HTML_APP = """<!DOCTYPE html>
             <div class="chat-box">
               <div class="chat-header">
                 <span id="privateChatTitle">Select an accepted connection above</span>
-                <span style="color:#86efac;font-size:11px;">🔒 1-to-1</span>
+                <button type="button" id="clearPrivateChatBtn" class="btn-danger-sm hidden" onclick="clearPrivateChat()">🗑️ Clear Chat</button>
               </div>
               <div class="chat-messages" id="chatMessages"></div>
               <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
@@ -793,7 +796,10 @@ HTML_APP = """<!DOCTYPE html>
                   <div id="groupChatTitle" style="font-weight:800;">Select or create a group</div>
                   <div id="groupChatSubtitle" style="font-size:11px;color:#cbd5e1;"></div>
                 </div>
-                <button type="button" id="addGroupMemberBtn" class="btn-gold hidden" style="padding:5px 10px;font-size:11px;" onclick="openAddMemberModal()">+ Add Member</button>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <button type="button" id="clearGroupChatBtn" class="btn-danger-sm hidden" onclick="clearGroupChat()">🗑️ Clear</button>
+                  <button type="button" id="addGroupMemberBtn" class="btn-gold hidden" style="padding:5px 10px;font-size:11px;" onclick="openAddMemberModal()">+ Add Member</button>
+                </div>
               </div>
               <div class="chat-messages" id="groupMessages"></div>
               <form class="chat-compose" onsubmit="sendGroupMessage(event)">
@@ -1035,7 +1041,7 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('appShell').classList.remove('hidden');
       document.getElementById('loggedUserName').textContent = `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`;
       document.getElementById('loggedUserSub').textContent = `${currentUser.role_org} • ${currentUser.city}`;
-      document.getElementById('loggedUserBadge').textContent = `✓ ${currentUser.auth_provider}`;
+      document.getElementById('loggedUserBadge').textContent = `✓ ${currentUser.auth_provider} Verified`;
       refreshAll();
     }
 
@@ -1125,13 +1131,12 @@ HTML_APP = """<!DOCTYPE html>
 
     function renderProofBadge(m) {
       if (m.auth_provider === 'GitHub') {
-        const handle = m.auth_identifier.replace('https://github.com/', '@');
-        return `<a class="proof-badge github" href="${m.auth_identifier}" target="_blank" rel="noopener">✓ GitHub (${handle}) ↗</a>`;
+        return `<span class="proof-badge github">✓ GitHub Verified</span>`;
       }
       if (m.auth_provider === 'Apple ID') {
         return `<span class="proof-badge apple"> Apple ID Verified</span>`;
       }
-      return `<a class="proof-badge" href="mailto:${m.auth_identifier}">✓ Gmail (${m.auth_identifier})</a>`;
+      return `<span class="proof-badge">✓ Gmail Verified</span>`;
     }
 
     function renderActionButton(m) {
@@ -1162,7 +1167,7 @@ HTML_APP = """<!DOCTYPE html>
       const cityVal = document.getElementById('cityFilter').value.toLowerCase();
 
       const filtered = members.filter(m => {
-        const matchQ = !q || m.name.toLowerCase().includes(q) || m.role_org.toLowerCase().includes(q) || m.city.toLowerCase().includes(q) || m.auth_identifier.toLowerCase().includes(q);
+        const matchQ = !q || m.name.toLowerCase().includes(q) || m.role_org.toLowerCase().includes(q) || m.city.toLowerCase().includes(q);
         const matchInst = !inst || m.institution === inst;
         const matchDept = !dept || m.department === dept;
         const matchCity = !cityVal || m.city.toLowerCase().includes(cityVal);
@@ -1286,6 +1291,7 @@ HTML_APP = """<!DOCTYPE html>
       if (peers.length === 0) {
         bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No accepted connections yet. Once someone accepts your Connect request, they appear here for 1-to-1 chat.</div>`;
         document.getElementById('privateChatTitle').textContent = 'Locked until connection is accepted';
+        document.getElementById('clearPrivateChatBtn').classList.add('hidden');
         document.getElementById('chatInput').disabled = true;
         document.getElementById('chatSendBtn').disabled = true;
         return;
@@ -1301,6 +1307,7 @@ HTML_APP = """<!DOCTYPE html>
       const activePeer = peers.find(p => p.id === activePeerId);
       if (activePeer) {
         document.getElementById('privateChatTitle').textContent = `1-to-1 Chat with ${activePeer.name}`;
+        document.getElementById('clearPrivateChatBtn').classList.remove('hidden');
         document.getElementById('chatInput').disabled = false;
         document.getElementById('chatSendBtn').disabled = false;
       }
@@ -1326,9 +1333,12 @@ HTML_APP = """<!DOCTYPE html>
         const isMine = msg.sender_id === currentUser.id;
         const senderObj = members.find(m => m.id === msg.sender_id);
         const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
+        const delBtn = isMine
+          ? `<button type="button" class="msg-del-btn" title="Delete message" onclick="deletePrivateMessage(${msg.id})">🗑️</button>`
+          : '';
         return `
           <div class="msg-bubble ${isMine ? 'mine' : ''}">
-            <div class="msg-meta">${senderLabel} • ${msg.created_at}</div>
+            <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span>${delBtn}</div>
             <div>${msg.text}</div>
           </div>`;
       }).join('');
@@ -1345,6 +1355,23 @@ HTML_APP = """<!DOCTYPE html>
         body: JSON.stringify({ sender_id: currentUser.id, receiver_id: activePeerId, text })
       });
       document.getElementById('chatInput').value = '';
+      await loadPrivateMessages();
+    }
+
+    async function deletePrivateMessage(msgId) {
+      if (!currentUser) return;
+      await fetch(`/api/private-messages/${msgId}?user_id=${currentUser.id}`, {
+        method: 'DELETE'
+      });
+      await loadPrivateMessages();
+    }
+
+    async function clearPrivateChat() {
+      if (!currentUser || !activePeerId) return;
+      if (!confirm('Delete all messages in this 1-to-1 chat?')) return;
+      await fetch(`/api/private-messages?user_id=${currentUser.id}&peer_id=${activePeerId}`, {
+        method: 'DELETE'
+      });
       await loadPrivateMessages();
     }
 
@@ -1428,6 +1455,7 @@ HTML_APP = """<!DOCTYPE html>
         document.getElementById('groupChatTitle').textContent = 'No Group Selected';
         document.getElementById('groupChatSubtitle').textContent = '';
         document.getElementById('addGroupMemberBtn').classList.add('hidden');
+        document.getElementById('clearGroupChatBtn').classList.add('hidden');
         document.getElementById('groupInput').disabled = true;
         document.getElementById('groupSendBtn').disabled = true;
         return;
@@ -1450,6 +1478,7 @@ HTML_APP = """<!DOCTYPE html>
         document.getElementById('groupChatTitle').textContent = activeGrp.name;
         document.getElementById('groupChatSubtitle').textContent = `${names.length} members: ${names.join(', ')}`;
         document.getElementById('addGroupMemberBtn').classList.remove('hidden');
+        document.getElementById('clearGroupChatBtn').classList.toggle('hidden', activeGrp.created_by !== currentUser.id);
         document.getElementById('groupInput').disabled = false;
         document.getElementById('groupSendBtn').disabled = false;
       }
@@ -1475,9 +1504,12 @@ HTML_APP = """<!DOCTYPE html>
         const isMine = msg.sender_id === currentUser.id;
         const senderObj = members.find(m => m.id === msg.sender_id);
         const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
+        const delBtn = isMine
+          ? `<button type="button" class="msg-del-btn" title="Delete message" onclick="deleteGroupMessage(${msg.id})">🗑️</button>`
+          : '';
         return `
           <div class="msg-bubble ${isMine ? 'mine' : ''}">
-            <div class="msg-meta">${senderLabel} • ${msg.created_at}</div>
+            <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span>${delBtn}</div>
             <div>${msg.text}</div>
           </div>`;
       }).join('');
@@ -1494,6 +1526,23 @@ HTML_APP = """<!DOCTYPE html>
         body: JSON.stringify({ group_id: activeGroupId, sender_id: currentUser.id, text })
       });
       document.getElementById('groupInput').value = '';
+      await loadGroupMessages();
+    }
+
+    async function deleteGroupMessage(msgId) {
+      if (!currentUser || !activeGroupId) return;
+      await fetch(`/api/groups/${activeGroupId}/messages/${msgId}?user_id=${currentUser.id}`, {
+        method: 'DELETE'
+      });
+      await loadGroupMessages();
+    }
+
+    async function clearGroupChat() {
+      if (!currentUser || !activeGroupId) return;
+      if (!confirm('Clear all messages in this group?')) return;
+      await fetch(`/api/groups/${activeGroupId}/messages?user_id=${currentUser.id}`, {
+        method: 'DELETE'
+      });
       await loadGroupMessages();
     }
 
@@ -1549,7 +1598,7 @@ HTML_APP = """<!DOCTYPE html>
         const jitterLat = m.lat + (idx % 5) * 0.012;
         const jitterLng = m.lng + (idx % 4) * 0.012;
         L.marker([jitterLat, jitterLng])
-          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.auth_provider})<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em>`)
+          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.auth_provider} Verified)<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em>`)
           .addTo(markersLayer);
       });
     }
@@ -1623,7 +1672,7 @@ HTML_APP = """<!DOCTYPE html>
           location: document.getElementById('jLocation').value,
           job_type: document.getElementById('jType').value,
           posted_by: `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`,
-          proof_contact: `${currentUser.auth_provider}: ${currentUser.auth_identifier}`,
+          proof_contact: `✓ ${currentUser.auth_provider} Verified`,
           apply_info: document.getElementById('jApply').value
         })
       });
@@ -1884,6 +1933,31 @@ def send_private_message(payload: PrivateMessageCreate):
     return dict(row)
 
 
+@app.delete("/api/private-messages/{msg_id}")
+def delete_private_message(msg_id: int, user_id: int):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM private_messages WHERE id = %s AND sender_id = %s", (msg_id, user_id))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "deleted"}
+
+
+@app.delete("/api/private-messages")
+def clear_private_chat(user_id: int, peer_id: int):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        DELETE FROM private_messages
+        WHERE (sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s)
+    """, (user_id, peer_id, peer_id, user_id))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "cleared"}
+
+
 @app.get("/api/groups")
 def list_user_groups(user_id: int):
     conn = get_db()
@@ -1993,6 +2067,37 @@ def send_group_message(group_id: int, payload: GroupMessageCreate):
     cur.close()
     conn.close()
     return dict(row)
+
+
+@app.delete("/api/groups/{group_id}/messages/{msg_id}")
+def delete_group_message(group_id: int, msg_id: int, user_id: int):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM group_messages WHERE id = %s AND group_id = %s AND sender_id = %s",
+        (msg_id, group_id, user_id)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "deleted"}
+
+
+@app.delete("/api/groups/{group_id}/messages")
+def clear_group_messages(group_id: int, user_id: int):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT created_by FROM groups WHERE id = %s", (group_id,))
+    grp = cur.fetchone()
+    if not grp or grp["created_by"] != user_id:
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=403, detail="Only the group creator can clear group chat.")
+    cur.execute("DELETE FROM group_messages WHERE group_id = %s", (group_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "cleared"}
 
 
 @app.get("/api/jobs")

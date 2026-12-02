@@ -273,9 +273,18 @@ def init_db():
             auth_provider TEXT NOT NULL,
             auth_identifier TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
+            photo_url TEXT DEFAULT '',
+            bio TEXT DEFAULT '',
+            skills TEXT DEFAULT '',
+            social_link TEXT DEFAULT '',
             created_at TEXT NOT NULL
         )
     """)
+    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT ''")
+    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT ''")
+    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS skills TEXT DEFAULT ''")
+    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS social_link TEXT DEFAULT ''")
+
     cur.execute("""
         CREATE TABLE IF NOT EXISTS connections (
             id SERIAL PRIMARY KEY,
@@ -393,6 +402,22 @@ class RegisterPayload(BaseModel):
     auth_identifier: str
     otp: Optional[str] = None
     password: str
+    photo_url: Optional[str] = ""
+
+
+class ProfileUpdatePayload(BaseModel):
+    name: str
+    institution: str
+    department: str
+    batch: str
+    member_type: str
+    role_org: str
+    city: str
+    mentor_available: bool = False
+    photo_url: Optional[str] = ""
+    bio: Optional[str] = ""
+    skills: Optional[str] = ""
+    social_link: Optional[str] = ""
 
 
 class LoginPayload(BaseModel):
@@ -467,6 +492,10 @@ def sanitize_member(row) -> dict:
     d = dict(row)
     d.pop("password_hash", None)
     d.pop("auth_identifier", None)
+    d["photo_url"] = d.get("photo_url") or ""
+    d["bio"] = d.get("bio") or ""
+    d["skills"] = d.get("skills") or ""
+    d["social_link"] = d.get("social_link") or ""
     return d
 
 
@@ -642,12 +671,51 @@ HTML_APP = """<!DOCTYPE html>
       display: grid; place-items: center; overflow: hidden;
     }
     .brand-title { font-weight: 800; font-size: 16px; line-height: 1.1; }
+    .topbar-actions { display: flex; align-items: center; gap: 7px; }
+    .btn-profile-top {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(245, 166, 35, 0.18);
+      color: #ffd166;
+      border: 1px solid rgba(245, 166, 35, 0.45);
+      border-radius: 10px;
+      padding: 5px 10px 5px 6px;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .top-mini-avatar {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: var(--gold); color: var(--navy);
+      display: grid; place-items: center;
+      font-size: 10px; font-weight: 900; overflow: hidden; flex-shrink: 0;
+    }
+    .top-mini-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
     .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 11px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
     .btn-danger-sm { background: #dc2626; color: #fff; border: none; border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
     .btn-leave-sm { background: rgba(255,255,255,0.14); color: #fecaca; border: 1px solid rgba(254,202,202,0.4); border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
 
-    .user-banner { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .user-banner {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .banner-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .banner-avatar {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: var(--gold); color: var(--navy);
+      font-weight: 900; font-size: 13px;
+      display: grid; place-items: center; overflow: hidden; flex-shrink: 0;
+    }
+    .banner-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; padding: 4px 9px; border-radius: 999px; margin-bottom: 9px; }
     .hero h1 { font-size: 20px; line-height: 1.25; margin-bottom: 8px; }
 
@@ -664,9 +732,17 @@ HTML_APP = """<!DOCTYPE html>
     .grid { display: grid; gap: 11px; }
     .card { background: #fff; border-radius: 14px; padding: 15px; box-shadow: 0 4px 12px rgba(10, 25, 49, 0.05); border: 1px solid #e6ecf5; }
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-    .avatar { width: 42px; height: 42px; border-radius: 11px; background: var(--navy); color: #fff; font-weight: 800; display: grid; place-items: center; font-size: 14px; flex-shrink: 0; }
-    .member-info { flex: 1; }
-    .member-name { font-size: 15px; font-weight: 800; color: var(--navy); }
+    .avatar {
+      width: 48px; height: 48px; border-radius: 12px;
+      background: var(--navy); color: #fff; font-weight: 800;
+      display: grid; place-items: center; font-size: 15px;
+      flex-shrink: 0; overflow: hidden; cursor: pointer;
+      border: 1.5px solid #dbe4f0;
+    }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .member-info { flex: 1; min-width: 0; }
+    .member-name { font-size: 15px; font-weight: 800; color: var(--navy); cursor: pointer; }
+    .member-name:hover { text-decoration: underline; }
     .member-sub { font-size: 12px; font-weight: 700; color: var(--gold-dark); margin-top: 2px; }
     .role-pill { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #fef3c7; color: #92400e; }
     .role-pill.alumni { background: #e0f2fe; color: #075985; }
@@ -684,6 +760,53 @@ HTML_APP = """<!DOCTYPE html>
     .connect-btn.accepted { background: var(--green); color: #fff; }
     .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+
+    /* Profile Photo Upload & Detail Styles */
+    .photo-picker-box {
+      display: flex; align-items: center; gap: 12px;
+      background: #f8fafc; border: 1.5px dashed #cbd5e1;
+      border-radius: 13px; padding: 10px 12px;
+    }
+    .photo-preview-circle {
+      width: 62px; height: 62px; border-radius: 50%;
+      background: var(--navy); color: #fff;
+      font-weight: 800; font-size: 18px;
+      display: grid; place-items: center;
+      overflow: hidden; flex-shrink: 0;
+      border: 2.5px solid var(--gold);
+    }
+    .photo-preview-circle img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .photo-upload-controls { display: grid; gap: 5px; flex: 1; }
+    .btn-upload-photo {
+      display: inline-block; background: var(--navy); color: #fff;
+      padding: 7px 11px; border-radius: 9px; font-size: 12px;
+      font-weight: 700; cursor: pointer; text-align: center;
+    }
+    .btn-remove-photo {
+      background: none; border: none; color: #dc2626;
+      font-size: 11.5px; font-weight: 700; cursor: pointer; text-align: left;
+    }
+    .profile-hero-card {
+      text-align: center; padding: 12px 6px 14px;
+      border-bottom: 1px solid #eef2f8; margin-bottom: 12px;
+    }
+    .profile-big-avatar {
+      width: 88px; height: 88px; border-radius: 50%;
+      background: var(--navy); color: #fff;
+      font-size: 28px; font-weight: 900;
+      display: inline-grid; place-items: center;
+      overflow: hidden; border: 3px solid var(--gold);
+      box-shadow: 0 8px 20px rgba(10, 25, 49, 0.16);
+      margin-bottom: 8px;
+    }
+    .profile-big-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .profile-detail-list { display: grid; gap: 8px; font-size: 13px; }
+    .profile-detail-row {
+      background: #f8fafc; border: 1px solid #e6ecf5;
+      border-radius: 10px; padding: 9px 11px;
+    }
+    .profile-detail-label { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .profile-detail-val { font-size: 13.5px; font-weight: 700; color: var(--navy); margin-top: 2px; word-break: break-word; }
 
     #worldMap { width: 100%; height: 430px; border-radius: 14px; border: 2px solid #dbe4f0; z-index: 1; }
     .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }
@@ -814,9 +937,19 @@ HTML_APP = """<!DOCTYPE html>
 
       <!-- REGISTER VIEW -->
       <form class="form-grid hidden" id="registerForm" onsubmit="handleRegister(event)">
+        <div class="photo-picker-box">
+          <div class="photo-preview-circle" id="regPhotoPreview">📷</div>
+          <div class="photo-upload-controls">
+            <label class="btn-upload-photo">
+              + Upload Profile Photo (Optional)
+              <input type="file" id="regPhotoFile" accept="image/*" class="hidden" onchange="handlePhotoFileSelect(event, 'reg')" />
+            </label>
+            <button type="button" id="regRemovePhotoBtn" class="btn-remove-photo hidden" onclick="clearSelectedPhoto('reg')">Remove photo</button>
+          </div>
+        </div>
+
         <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required oninput="resetOtpState()" />
 
-        <!-- Gmail 30-second OTP Section -->
         <div id="gmailOtpSection" class="form-grid" style="gap:8px;">
           <button type="button" id="sendOtpBtn" class="btn-otp-send" onclick="requestGmailOtp()">Send 6-Digit OTP to Gmail →</button>
 
@@ -844,13 +977,13 @@ HTML_APP = """<!DOCTYPE html>
           <select id="regDept"></select>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <input id="regBatch" placeholder="Batch / Year (e.g., '30)" required />
+          <input id="regBatch" placeholder="Batch / Graduation Year (e.g., '30 or 2024)" required />
           <select id="regType">
             <option value="Student">Student</option>
             <option value="Alumni">Alumni</option>
           </select>
         </div>
-        <input id="regRole" placeholder="Role / Company (e.g., B.Tech IT or Zoho)" required />
+        <input id="regRole" placeholder="Current Job / Role & Company (e.g., B.Tech IT or Software Engineer at Zoho)" required />
         <input id="regCity" list="citySuggestions" placeholder="Select or type City (105 Global Hubs)" required />
         <datalist id="citySuggestions"></datalist>
         <label class="checkbox-row">
@@ -878,15 +1011,24 @@ HTML_APP = """<!DOCTYPE html>
             <div style="font-size:10px;color:#86efac;">● Cloud Synced Session</div>
           </div>
         </div>
-        <button class="btn-logout" onclick="logoutUser()">Logout ↪</button>
+        <div class="topbar-actions">
+          <button class="btn-profile-top" onclick="openMyProfileModal()" title="View & Edit Your Profile">
+            <span class="top-mini-avatar" id="topProfileAvatar">👤</span>
+            <span>Profile</span>
+          </button>
+          <button class="btn-logout" onclick="logoutUser()">Logout ↪</button>
+        </div>
       </div>
 
-      <div class="user-banner">
-        <div>
-          <strong id="loggedUserName">Member</strong>
-          <div id="loggedUserSub" style="font-size:11px;color:#cbd5e1;">Verified Account</div>
+      <div class="user-banner" onclick="openMyProfileModal()">
+        <div class="banner-left">
+          <div class="banner-avatar" id="bannerUserAvatar">M1</div>
+          <div style="min-width:0;">
+            <strong id="loggedUserName">Member</strong>
+            <div id="loggedUserSub" style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Verified Account</div>
+          </div>
         </div>
-        <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;" id="loggedUserBadge">✓ Verified</span>
+        <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;flex-shrink:0;" id="loggedUserBadge">✓ Verified</span>
       </div>
 
       <div class="eyebrow">MSEC • MSSM • MCW • IIET UNIFIED NETWORK</div>
@@ -1029,6 +1171,69 @@ HTML_APP = """<!DOCTYPE html>
       <button class="nav-btn" id="nav-jobs" onclick="switchTab('jobs')">Jobs</button>
       <button class="nav-btn" id="nav-build" onclick="switchTab('build')">Build</button>
     </nav>
+  </div>
+
+  <!-- MY PROFILE VIEW & EDIT MODAL (Red Circle Button) -->
+  <div class="modal-backdrop" id="myProfileModal">
+    <div class="modal">
+      <h2>My MSGI One Profile</h2>
+      <form class="form-grid" onsubmit="saveMyProfile(event)">
+        <div class="photo-picker-box">
+          <div class="photo-preview-circle" id="editPhotoPreview">M1</div>
+          <div class="photo-upload-controls">
+            <label class="btn-upload-photo">
+              📷 Change / Add Profile Photo
+              <input type="file" id="editPhotoFile" accept="image/*" class="hidden" onchange="handlePhotoFileSelect(event, 'edit')" />
+            </label>
+            <button type="button" id="editRemovePhotoBtn" class="btn-remove-photo hidden" onclick="clearSelectedPhoto('edit')">Remove photo</button>
+          </div>
+        </div>
+
+        <input id="profName" placeholder="Full Name" required />
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <select id="profInst" onchange="updateProfileDepartments()">
+            <option value="MSEC">MSEC</option>
+            <option value="MSSM">MSSM</option>
+            <option value="MCW">MCW</option>
+            <option value="IIET">IIET</option>
+          </select>
+          <select id="profDept"></select>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <input id="profBatch" placeholder="Batch / Graduation Year (e.g., '30 or 2024)" required />
+          <select id="profType">
+            <option value="Student">Student</option>
+            <option value="Alumni">Alumni</option>
+          </select>
+        </div>
+
+        <input id="profRole" placeholder="Current Job / Role & Company (e.g., Software Engineer at Zoho)" required />
+        <input id="profCity" list="citySuggestions" placeholder="Current City (e.g., Chennai, India)" required />
+        <input id="profSkills" placeholder="Skills & Expertise (e.g., Python, C, Embedded Systems, React)" />
+        <textarea id="profBio" rows="2" placeholder="About me (what you studied at MSGI, achievements, projects, or career journey)"></textarea>
+        <input id="profSocial" placeholder="LinkedIn / GitHub / Portfolio URL (optional)" />
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="profMentor" /> Available for Mentorship / Referrals
+        </label>
+
+        <div class="error-msg" id="profError"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn-cancel" onclick="closeModal('myProfileModal')">Close</button>
+          <button type="submit" class="btn-save">Save Profile ✓</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MEMBER FULL PROFILE MODAL (Tap any Member Photo or Name) -->
+  <div class="modal-backdrop" id="memberDetailModal">
+    <div class="modal">
+      <div id="memberDetailContent"></div>
+      <div class="modal-actions" id="memberDetailActions"></div>
+    </div>
   </div>
 
   <!-- Delete Message / Clear Chat Dialog -->
@@ -1184,11 +1389,27 @@ HTML_APP = """<!DOCTYPE html>
       return all;
     }
 
+    function getDepartmentLabel(inst, deptCode) {
+      const list = INST_DEPARTMENTS[inst] || getAllUniqueDepartments();
+      const found = list.find(d => d.value === deptCode);
+      return found ? found.label : deptCode;
+    }
+
     function updateRegDepartments() {
       const inst = document.getElementById('regInst').value;
       const depts = INST_DEPARTMENTS[inst] || getAllUniqueDepartments();
       const sel = document.getElementById('regDept');
       sel.innerHTML = depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
+    }
+
+    function updateProfileDepartments(selectedDept = '') {
+      const inst = document.getElementById('profInst').value;
+      const depts = INST_DEPARTMENTS[inst] || getAllUniqueDepartments();
+      const sel = document.getElementById('profDept');
+      sel.innerHTML = depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
+      if (selectedDept && depts.some(d => d.value === selectedDept)) {
+        sel.value = selectedDept;
+      }
     }
 
     function updateFilterDepartments() {
@@ -1210,6 +1431,12 @@ HTML_APP = """<!DOCTYPE html>
       const cleaned = (raw || '').replace(/[^0-9]/g, '');
       if (!cleaned) return (raw || '').trim().toUpperCase();
       return cleaned.length >= 2 ? cleaned.slice(-2) : cleaned;
+    }
+
+    function formatYearDisplay(raw) {
+      const code = normalizeBatchCode(raw);
+      if (/^\d{2}$/.test(code)) return `20${code} (Batch '${code})`;
+      return raw || '';
     }
 
     function updateFilterBatches() {
@@ -1263,12 +1490,215 @@ HTML_APP = """<!DOCTYPE html>
     let deleteTarget = null;
     let lastCitiesKey = '';
     let lastBatchesKey = '';
+    let regPhotoDataUrl = '';
+    let editPhotoDataUrl = '';
 
-    // OTP Countdown state (Register & Forgot Password)
+    // OTP Countdown state
     let otpTimerInterval = null;
     let otpSecondsLeft = 0;
     let forgotOtpTimerInterval = null;
     let forgotOtpSecondsLeft = 0;
+
+    function compressImageToDataUrl(file, maxSize = 260) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let w = img.width;
+            let h = img.height;
+            if (w > h) {
+              if (w > maxSize) { h = Math.round(h * maxSize / w); w = maxSize; }
+            } else {
+              if (h > maxSize) { w = Math.round(w * maxSize / h); h = maxSize; }
+            }
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', 0.82));
+          };
+          img.onerror = reject;
+          img.src = ev.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handlePhotoFileSelect(event, target) {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        const compressed = await compressImageToDataUrl(file, 260);
+        if (target === 'reg') {
+          regPhotoDataUrl = compressed;
+          document.getElementById('regPhotoPreview').innerHTML = `<img src="${compressed}" alt="Preview" />`;
+          document.getElementById('regRemovePhotoBtn').classList.remove('hidden');
+        } else {
+          editPhotoDataUrl = compressed;
+          document.getElementById('editPhotoPreview').innerHTML = `<img src="${compressed}" alt="Preview" />`;
+          document.getElementById('editRemovePhotoBtn').classList.remove('hidden');
+        }
+      } catch (e) {
+        alert('Could not load selected image. Please try another photo.');
+      }
+    }
+
+    function clearSelectedPhoto(target) {
+      if (target === 'reg') {
+        regPhotoDataUrl = '';
+        document.getElementById('regPhotoFile').value = '';
+        document.getElementById('regPhotoPreview').innerHTML = '📷';
+        document.getElementById('regRemovePhotoBtn').classList.add('hidden');
+      } else {
+        editPhotoDataUrl = '';
+        document.getElementById('editPhotoFile').value = '';
+        document.getElementById('editPhotoPreview').textContent = currentUser ? initials(currentUser.name) : 'M1';
+        document.getElementById('editRemovePhotoBtn').classList.add('hidden');
+      }
+    }
+
+    function renderAvatarInner(member) {
+      if (member && member.photo_url) {
+        return `<img src="${member.photo_url}" alt="${member.name}" />`;
+      }
+      return member ? initials(member.name) : 'M1';
+    }
+
+    function openMyProfileModal() {
+      if (!currentUser) return;
+      document.getElementById('profError').style.display = 'none';
+      document.getElementById('profName').value = currentUser.name || '';
+      document.getElementById('profInst').value = currentUser.institution || 'MSEC';
+      updateProfileDepartments(currentUser.department || '');
+      document.getElementById('profBatch').value = currentUser.batch || '';
+      document.getElementById('profType').value = currentUser.member_type || 'Student';
+      document.getElementById('profRole').value = currentUser.role_org || '';
+      document.getElementById('profCity').value = currentUser.city || '';
+      document.getElementById('profSkills').value = currentUser.skills || '';
+      document.getElementById('profBio').value = currentUser.bio || '';
+      document.getElementById('profSocial').value = currentUser.social_link || '';
+      document.getElementById('profMentor').checked = Boolean(currentUser.mentor_available);
+
+      editPhotoDataUrl = currentUser.photo_url || '';
+      const preview = document.getElementById('editPhotoPreview');
+      if (editPhotoDataUrl) {
+        preview.innerHTML = `<img src="${editPhotoDataUrl}" alt="${currentUser.name}" />`;
+        document.getElementById('editRemovePhotoBtn').classList.remove('hidden');
+      } else {
+        preview.textContent = initials(currentUser.name);
+        document.getElementById('editRemovePhotoBtn').classList.add('hidden');
+      }
+      openModal('myProfileModal');
+    }
+
+    async function saveMyProfile(e) {
+      e.preventDefault();
+      if (!currentUser) return;
+      const err = document.getElementById('profError');
+      err.style.display = 'none';
+
+      const res = await fetch(`/api/members/${currentUser.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('profName').value,
+          institution: document.getElementById('profInst').value,
+          department: document.getElementById('profDept').value,
+          batch: document.getElementById('profBatch').value,
+          member_type: document.getElementById('profType').value,
+          role_org: document.getElementById('profRole').value,
+          city: document.getElementById('profCity').value,
+          mentor_available: document.getElementById('profMentor').checked,
+          photo_url: editPhotoDataUrl,
+          bio: document.getElementById('profBio').value,
+          skills: document.getElementById('profSkills').value,
+          social_link: document.getElementById('profSocial').value
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        err.textContent = data.detail || 'Could not update profile.';
+        err.style.display = 'block';
+        return;
+      }
+
+      currentUser = data;
+      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
+      updateLoggedUserHeader();
+      closeModal('myProfileModal');
+      await refreshAll();
+    }
+
+    function openMemberProfile(memberId) {
+      const m = members.find(item => item.id === memberId);
+      if (!m) return;
+      if (currentUser && m.id === currentUser.id) {
+        openMyProfileModal();
+        return;
+      }
+
+      const deptFull = getDepartmentLabel(m.institution, m.department);
+      const yearText = formatYearDisplay(m.batch);
+      const yearLabel = m.member_type.toLowerCase() === 'alumni' ? 'Graduated / Finished Year' : 'Batch / Expected Graduation Year';
+
+      document.getElementById('memberDetailContent').innerHTML = `
+        <div class="profile-hero-card">
+          <div class="profile-big-avatar">${renderAvatarInner(m)}</div>
+          <div style="font-size:18px;font-weight:800;color:var(--navy);">${m.name}</div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--gold-dark);margin-top:2px;">${m.institution} • ${m.member_type}</div>
+          <div style="margin-top:6px;">${renderProofBadge(m)}</div>
+        </div>
+        <div class="profile-detail-list">
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Current Job / Role & Company</div>
+            <div class="profile-detail-val">${m.role_org}</div>
+          </div>
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Studied at MSGI (${m.institution})</div>
+            <div class="profile-detail-val">${deptFull}</div>
+          </div>
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">${yearLabel}</div>
+            <div class="profile-detail-val">${yearText}</div>
+          </div>
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Current Location</div>
+            <div class="profile-detail-val">${m.city}</div>
+          </div>
+          ${m.skills ? `
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Skills & Expertise</div>
+            <div class="profile-detail-val">${m.skills}</div>
+          </div>` : ''}
+          ${m.bio ? `
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">About / Journey</div>
+            <div class="profile-detail-val" style="font-weight:500;">${m.bio}</div>
+          </div>` : ''}
+          ${m.social_link ? `
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Profile Link</div>
+            <div class="profile-detail-val"><a href="${m.social_link.startsWith('http') ? m.social_link : 'https://' + m.social_link}" target="_blank" style="color:#1d4ed8;">${m.social_link}</a></div>
+          </div>` : ''}
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Mentorship & Referrals</div>
+            <div class="profile-detail-val" style="color:${m.mentor_available ? 'var(--green)' : 'var(--muted)'};">
+              ${m.mentor_available ? '✓ Open for Mentorship & Referrals' : 'Verified Network Member'}
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('memberDetailActions').innerHTML = `
+        <button type="button" class="btn-cancel" onclick="closeModal('memberDetailModal')">Close</button>
+        <div onclick="closeModal('memberDetailModal')">${renderActionButton(m)}</div>
+      `;
+      openModal('memberDetailModal');
+    }
 
     function switchAuthMode(mode) {
       closeForgotPasswordPage(false);
@@ -1586,7 +2016,8 @@ HTML_APP = """<!DOCTYPE html>
           member_type: document.getElementById('regType').value,
           role_org: document.getElementById('regRole').value,
           city: document.getElementById('regCity').value,
-          mentor_available: document.getElementById('regMentor').checked
+          mentor_available: document.getElementById('regMentor').checked,
+          photo_url: regPhotoDataUrl
         })
       });
 
@@ -1598,17 +2029,25 @@ HTML_APP = """<!DOCTYPE html>
       }
 
       resetOtpState();
+      clearSelectedPhoto('reg');
       currentUser = await res.json();
       localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
       enterApp();
     }
 
-    function enterApp() {
-      document.getElementById('authScreen').classList.add('hidden');
-      document.getElementById('appShell').classList.remove('hidden');
+    function updateLoggedUserHeader() {
+      if (!currentUser) return;
       document.getElementById('loggedUserName').textContent = `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`;
       document.getElementById('loggedUserSub').textContent = `${currentUser.role_org} • ${currentUser.city}`;
       document.getElementById('loggedUserBadge').textContent = `✓ ${currentUser.auth_provider} Verified`;
+      document.getElementById('topProfileAvatar').innerHTML = renderAvatarInner(currentUser);
+      document.getElementById('bannerUserAvatar').innerHTML = renderAvatarInner(currentUser);
+    }
+
+    function enterApp() {
+      document.getElementById('authScreen').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+      updateLoggedUserHeader();
       refreshAll();
     }
 
@@ -1718,7 +2157,7 @@ HTML_APP = """<!DOCTYPE html>
     function renderActionButton(m) {
       if (!currentUser) return '';
       if (m.id === currentUser.id) {
-        return `<span style="font-weight:700;color:var(--gold-dark);">You (Logged In)</span>`;
+        return `<button class="connect-btn" style="background:var(--gold);color:var(--navy);" onclick="openMyProfileModal()">Edit Profile ✎</button>`;
       }
       const conn = getConnectionStatus(m.id);
       if (conn.status === 'none' || conn.status === 'declined') {
@@ -1748,7 +2187,8 @@ HTML_APP = """<!DOCTYPE html>
           m.name.toLowerCase().includes(q) ||
           m.role_org.toLowerCase().includes(q) ||
           m.city.toLowerCase().includes(q) ||
-          m.batch.toLowerCase().includes(q);
+          m.batch.toLowerCase().includes(q) ||
+          (m.skills || '').toLowerCase().includes(q);
         const matchInst = !inst || m.institution === inst;
         const matchDept = !dept || m.department === dept;
         const matchBatch = !batchVal || normalizeBatchCode(m.batch) === batchVal;
@@ -1760,9 +2200,9 @@ HTML_APP = """<!DOCTYPE html>
       list.innerHTML = filtered.length ? filtered.map(m => `
         <div class="card">
           <div class="card-top">
-            <div class="avatar">${initials(m.name)}</div>
+            <div class="avatar" onclick="openMemberProfile(${m.id})" title="View ${m.name}'s Profile">${renderAvatarInner(m)}</div>
             <div class="member-info">
-              <div class="member-name">${m.name}</div>
+              <div class="member-name" onclick="openMemberProfile(${m.id})">${m.name}</div>
               <div class="member-sub">${m.institution} • ${m.department} ${m.batch}</div>
               ${renderProofBadge(m)}
             </div>
@@ -1773,7 +2213,9 @@ HTML_APP = """<!DOCTYPE html>
             <div><strong>Location:</strong> ${m.city}</div>
           </div>
           <div class="card-footer">
-            <span class="${m.mentor_available ? 'mentor-tag' : ''}">${m.mentor_available ? '✓ Mentor Available' : 'Verified Member'}</span>
+            <span class="${m.mentor_available ? 'mentor-tag' : ''}" style="cursor:pointer;" onclick="openMemberProfile(${m.id})">
+              ${m.mentor_available ? '✓ Mentor Available' : 'View Full Profile →'}
+            </span>
             ${renderActionButton(m)}
           </div>
         </div>
@@ -1838,9 +2280,9 @@ HTML_APP = """<!DOCTYPE html>
           return `
             <div class="card">
               <div class="card-top">
-                <div class="avatar">${initials(sender.name)}</div>
+                <div class="avatar" onclick="openMemberProfile(${sender.id})">${renderAvatarInner(sender)}</div>
                 <div class="member-info">
-                  <div class="member-name">${sender.name}</div>
+                  <div class="member-name" onclick="openMemberProfile(${sender.id})">${sender.name}</div>
                   <div class="member-sub">${sender.institution} • ${sender.department} ${sender.batch} • ${sender.city}</div>
                   ${renderProofBadge(sender)}
                 </div>
@@ -1865,9 +2307,9 @@ HTML_APP = """<!DOCTYPE html>
           return `
             <div class="card">
               <div class="card-top">
-                <div class="avatar">${initials(peer.name)}</div>
+                <div class="avatar" onclick="openMemberProfile(${peer.id})">${renderAvatarInner(peer)}</div>
                 <div class="member-info">
-                  <div class="member-name">${peer.name}</div>
+                  <div class="member-name" onclick="openMemberProfile(${peer.id})">${peer.name}</div>
                   <div class="member-sub">${peer.institution} • ${peer.role_org}</div>
                 </div>
                 <button class="connect-btn accepted" onclick="openPrivateChatWith(${peer.id})">1-to-1 Chat 💬</button>
@@ -1884,8 +2326,9 @@ HTML_APP = """<!DOCTYPE html>
           return `
             <div class="card">
               <div class="card-top">
+                <div class="avatar" onclick="openMemberProfile(${rec.id})">${renderAvatarInner(rec)}</div>
                 <div class="member-info">
-                  <div class="member-name">${rec.name}</div>
+                  <div class="member-name" onclick="openMemberProfile(${rec.id})">${rec.name}</div>
                   <div class="member-sub">${rec.institution} • ${rec.city}</div>
                 </div>
                 <span class="role-pill">Pending Approval ⏳</span>
@@ -1961,7 +2404,7 @@ HTML_APP = """<!DOCTYPE html>
 
       const activePeer = peers.find(p => p.id === activePeerId);
       if (activePeer) {
-        document.getElementById('privateChatTitle').textContent = `1-to-1 Chat with ${activePeer.name}`;
+        document.getElementById('privateChatTitle').innerHTML = `<span style="cursor:pointer;text-decoration:underline;" onclick="openMemberProfile(${activePeer.id})">1-to-1 Chat with ${activePeer.name}</span>`;
         document.getElementById('clearPrivateChatBtn').classList.remove('hidden');
         document.getElementById('chatInput').disabled = false;
         document.getElementById('chatSendBtn').disabled = false;
@@ -2234,7 +2677,7 @@ HTML_APP = """<!DOCTYPE html>
         const jitterLat = m.lat + (idx % 5) * 0.012;
         const jitterLng = m.lng + (idx % 4) * 0.012;
         L.marker([jitterLat, jitterLng])
-          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.auth_provider} Verified)<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em>`)
+          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.auth_provider} Verified)<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em><br><button style="margin-top:5px;padding:4px 8px;background:#0a1931;color:#fff;border:none;border-radius:6px;cursor:pointer;" onclick="openMemberProfile(${m.id})">View Profile</button>`)
           .addTo(markersLayer);
       });
     }
@@ -2289,6 +2732,9 @@ HTML_APP = """<!DOCTYPE html>
         logoutUser();
         return;
       }
+      currentUser = freshMe;
+      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
+      updateLoggedUserHeader();
 
       await loadCityOptions();
       updateFilterBatches();
@@ -2523,7 +2969,6 @@ def register_user(payload: RegisterPayload):
     clean_pw = validate_six_char_password(payload.password)
     verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
 
-    # Verify 30-second OTP for Gmail registrations
     if payload.auth_provider == "Gmail":
         record = OTP_STORE.get(verified_id)
         if not record:
@@ -2558,8 +3003,8 @@ def register_user(payload: RegisterPayload):
         raise HTTPException(status_code=400, detail="Account already exists! Switch to 'I Already Have an Account' to Sign In.")
 
     cur.execute("""
-        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, photo_url, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING *
     """, (
         payload.name.strip(),
@@ -2575,6 +3020,7 @@ def register_user(payload: RegisterPayload):
         payload.auth_provider.strip(),
         verified_id,
         pw_hash,
+        (payload.photo_url or "").strip(),
         now,
     ))
     row = cur.fetchone()
@@ -2605,6 +3051,58 @@ def login_user(payload: LoginPayload):
     if row["password_hash"] != pw_hash:
         raise HTTPException(status_code=401, detail="Incorrect 6-character password. Please try again.")
 
+    return sanitize_member(row)
+
+
+@app.put("/api/members/{member_id}")
+def update_member_profile(member_id: int, payload: ProfileUpdatePayload):
+    if not payload.name.strip() or not payload.city.strip():
+        raise HTTPException(status_code=400, detail="Full Name and City are required.")
+
+    lat, lng = resolve_coords(payload.city)
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE members
+        SET name = %s,
+            institution = %s,
+            department = %s,
+            batch = %s,
+            member_type = %s,
+            role_org = %s,
+            city = %s,
+            mentor_available = %s,
+            lat = %s,
+            lng = %s,
+            photo_url = %s,
+            bio = %s,
+            skills = %s,
+            social_link = %s
+        WHERE id = %s
+        RETURNING *
+    """, (
+        payload.name.strip(),
+        payload.institution.strip(),
+        payload.department.strip(),
+        payload.batch.strip(),
+        payload.member_type.strip(),
+        payload.role_org.strip(),
+        payload.city.strip(),
+        1 if payload.mentor_available else 0,
+        lat,
+        lng,
+        (payload.photo_url or "").strip(),
+        (payload.bio or "").strip(),
+        (payload.skills or "").strip(),
+        (payload.social_link or "").strip(),
+        member_id,
+    ))
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Member not found.")
     return sanitize_member(row)
 
 

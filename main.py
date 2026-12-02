@@ -660,6 +660,7 @@ HTML_APP = """<!DOCTYPE html>
 
     .container { max-width: 960px; margin: 0 auto; padding: 14px; }
     .filter-card { background: #fff; border-radius: 14px; padding: 12px; box-shadow: 0 4px 14px rgba(10, 25, 49, 0.06); display: grid; gap: 9px; margin-bottom: 14px; }
+    .filter-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
     .grid { display: grid; gap: 11px; }
     .card { background: #fff; border-radius: 14px; padding: 15px; box-shadow: 0 4px 12px rgba(10, 25, 49, 0.05); border: 1px solid #e6ecf5; }
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
@@ -843,7 +844,7 @@ HTML_APP = """<!DOCTYPE html>
           <select id="regDept"></select>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <input id="regBatch" placeholder="Batch (e.g., '30)" required />
+          <input id="regBatch" placeholder="Batch / Year (e.g., '30)" required />
           <select id="regType">
             <option value="Student">Student</option>
             <option value="Alumni">Alumni</option>
@@ -910,7 +911,7 @@ HTML_APP = """<!DOCTYPE html>
     <main class="container">
       <section id="tab-directory">
         <div class="filter-card">
-          <input type="text" id="searchInput" placeholder="Search name, role, company, or city..." oninput="renderDirectory()" />
+          <input type="text" id="searchInput" placeholder="Search name, role, company, year, or city..." oninput="renderDirectory()" />
           <select id="instFilter" onchange="onInstFilterChange()">
             <option value="">All Institutions (MSEC, MSSM, MCW, IIET)</option>
             <option value="MSEC">MSEC (Engineering)</option>
@@ -918,7 +919,12 @@ HTML_APP = """<!DOCTYPE html>
             <option value="MCW">MCW (Arts & Science)</option>
             <option value="IIET">IIET (Engineering & Technology)</option>
           </select>
-          <select id="deptFilter" onchange="renderDirectory()"></select>
+          <div class="filter-row-2">
+            <select id="deptFilter" onchange="renderDirectory()"></select>
+            <select id="batchFilter" onchange="renderDirectory()">
+              <option value="">All Batch / Years</option>
+            </select>
+          </div>
           <select id="cityFilter" onchange="renderDirectory()">
             <option value="">All Global Cities (105 Hubs)</option>
           </select>
@@ -1200,6 +1206,39 @@ HTML_APP = """<!DOCTYPE html>
       }
     }
 
+    function normalizeBatchCode(raw) {
+      const cleaned = (raw || '').replace(/[^0-9]/g, '');
+      if (!cleaned) return (raw || '').trim().toUpperCase();
+      return cleaned.length >= 2 ? cleaned.slice(-2) : cleaned;
+    }
+
+    function updateFilterBatches() {
+      const sel = document.getElementById('batchFilter');
+      const currentVal = sel.value;
+      const mapByCode = new Map();
+
+      members.forEach(m => {
+        const code = normalizeBatchCode(m.batch);
+        if (code && !mapByCode.has(code)) {
+          const label = /^\d{2}$/.test(code) ? `Batch '${code} (20${code})` : `Batch ${m.batch}`;
+          mapByCode.set(code, label);
+        }
+      });
+
+      const entries = Array.from(mapByCode.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+      const newKey = JSON.stringify(entries);
+      if (newKey === lastBatchesKey) return;
+      lastBatchesKey = newKey;
+
+      sel.innerHTML = `<option value="">All Batch / Years</option>` +
+        entries.map(([code, label]) => `<option value="${code}">${label}</option>`).join('');
+      if (mapByCode.has(currentVal)) {
+        sel.value = currentVal;
+      } else {
+        sel.value = '';
+      }
+    }
+
     function onInstFilterChange() {
       updateFilterDepartments();
       renderDirectory();
@@ -1223,6 +1262,7 @@ HTML_APP = """<!DOCTYPE html>
     let markersLayer = null;
     let deleteTarget = null;
     let lastCitiesKey = '';
+    let lastBatchesKey = '';
 
     // OTP Countdown state (Register & Forgot Password)
     let otpTimerInterval = null;
@@ -1700,18 +1740,24 @@ HTML_APP = """<!DOCTYPE html>
       const q = document.getElementById('searchInput').value.toLowerCase();
       const inst = document.getElementById('instFilter').value;
       const dept = document.getElementById('deptFilter').value;
+      const batchVal = document.getElementById('batchFilter').value;
       const cityVal = document.getElementById('cityFilter').value.toLowerCase();
 
       const filtered = members.filter(m => {
-        const matchQ = !q || m.name.toLowerCase().includes(q) || m.role_org.toLowerCase().includes(q) || m.city.toLowerCase().includes(q);
+        const matchQ = !q ||
+          m.name.toLowerCase().includes(q) ||
+          m.role_org.toLowerCase().includes(q) ||
+          m.city.toLowerCase().includes(q) ||
+          m.batch.toLowerCase().includes(q);
         const matchInst = !inst || m.institution === inst;
         const matchDept = !dept || m.department === dept;
+        const matchBatch = !batchVal || normalizeBatchCode(m.batch) === batchVal;
         const matchCity = !cityVal || m.city.toLowerCase().includes(cityVal);
-        return matchQ && matchInst && matchDept && matchCity;
+        return matchQ && matchInst && matchDept && matchBatch && matchCity;
       });
 
       const list = document.getElementById('directoryList');
-      list.innerHTML = filtered.map(m => `
+      list.innerHTML = filtered.length ? filtered.map(m => `
         <div class="card">
           <div class="card-top">
             <div class="avatar">${initials(m.name)}</div>
@@ -1731,7 +1777,7 @@ HTML_APP = """<!DOCTYPE html>
             ${renderActionButton(m)}
           </div>
         </div>
-      `).join('');
+      `).join('') : `<div class="card" style="text-align:center;padding:22px;color:var(--muted);">No members match the selected Institution, Department, Batch/Year, or City filter.</div>`;
     }
 
     function renderRequests() {
@@ -2245,6 +2291,7 @@ HTML_APP = """<!DOCTYPE html>
       }
 
       await loadCityOptions();
+      updateFilterBatches();
       updateStats();
       renderDirectory();
       renderRequests();

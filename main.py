@@ -6,8 +6,6 @@ import urllib.parse
 import json
 import re
 import hashlib
-import random
-import time
 from datetime import datetime
 from typing import Optional, List
 from fastapi import FastAPI, HTTPException
@@ -25,14 +23,6 @@ app.add_middleware(
 )
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
-BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
-SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "")
-SENDER_NAME = os.environ.get("SENDER_NAME", "MSGI One")
-
-# In-memory OTP stores: { email: {"otp": "123456", "expires_at": float} }
-OTP_STORE = {}
-RESET_OTP_STORE = {}
-OTP_TTL_SECONDS = 60
 
 CITY_COORDS = {
     # India - Tamil Nadu & South India (25)
@@ -200,36 +190,6 @@ def normalize_auth_id(auth_provider: str, auth_identifier: str) -> str:
         raise HTTPException(status_code=400, detail="Choose Gmail, GitHub, or Apple ID.")
 
 
-def send_gmail_otp_email(recipient_email: str, otp_code: str, purpose: str = "Verification") -> bool:
-    if not BREVO_API_KEY or not SENDER_EMAIL:
-        return False
-    try:
-        payload = json.dumps({
-            "sender": {"name": SENDER_NAME, "email": SENDER_EMAIL},
-            "to": [{"email": recipient_email}],
-            "subject": f"MSGI One {purpose} OTP: {otp_code} (Valid for 60s)",
-            "textContent": (
-                f"Your MSGI One {purpose.lower()} code is: {otp_code}\n\n"
-                f"Enter this 6-digit OTP in the app within 60 seconds."
-            )
-        }).encode("utf-8")
-
-        req = urllib.request.Request(
-            "https://api.brevo.com/v3/smtp/email",
-            data=payload,
-            headers={
-                "accept": "application/json",
-                "api-key": BREVO_API_KEY,
-                "content-type": "application/json",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return 200 <= resp.status < 300
-    except Exception:
-        return False
-
-
 def resolve_coords(city_text: str):
     cleaned = city_text.lower().strip()
     if cleaned in CITY_COORDS:
@@ -278,7 +238,7 @@ def init_db():
             lng DOUBLE PRECISION NOT NULL,
             auth_provider TEXT NOT NULL,
             auth_identifier TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL,
+            password_hash TEXT NOT NULL UNIQUE,
             photo_url TEXT DEFAULT '',
             bio TEXT DEFAULT '',
             skills TEXT DEFAULT '',
@@ -290,6 +250,23 @@ def init_db():
     cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT ''")
     cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS skills TEXT DEFAULT ''")
     cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS social_link TEXT DEFAULT ''")
+
+    # Enforce strictly one unique password per person in the database
+    cur.execute("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_indexes
+                WHERE tablename = 'members' AND indexname = 'members_password_hash_unique_idx'
+            ) THEN
+                BEGIN
+                    CREATE UNIQUE INDEX members_password_hash_unique_idx ON members (password_hash);
+                EXCEPTION WHEN unique_violation THEN
+                    NULL;
+                END;
+            END IF;
+        END $$;
+    """)
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS connections (
@@ -385,16 +362,6 @@ def init_db():
 init_db()
 
 
-class OtpRequestPayload(BaseModel):
-    email: str
-
-
-class ResetPasswordPayload(BaseModel):
-    email: str
-    otp: str
-    new_password: str
-
-
 class RegisterPayload(BaseModel):
     name: str
     institution: str
@@ -406,7 +373,6 @@ class RegisterPayload(BaseModel):
     mentor_available: bool = False
     auth_provider: str
     auth_identifier: str
-    otp: Optional[str] = None
     password: str
     photo_url: Optional[str] = ""
 
@@ -430,6 +396,14 @@ class LoginPayload(BaseModel):
     auth_provider: str
     auth_identifier: str
     password: str
+
+
+class ForgotPasswordResetPayload(BaseModel):
+    auth_provider: str
+    auth_identifier: str
+    name: str
+    institution: str
+    new_password: str
 
 
 class ConnectRequestCreate(BaseModel):
@@ -595,76 +569,38 @@ HTML_APP = """<!DOCTYPE html>
     input, select, textarea { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid #d8e0ec; font-size: 14px; background: #fff; color: var(--text); }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
     .btn-primary { width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--gold); color: var(--navy); font-weight: 800; font-size: 14px; cursor: pointer; margin-top: 4px; }
-    .btn-otp-send { width: 100%; padding: 11px; border-radius: 11px; border: none; background: var(--navy); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; }
-    .btn-otp-send:disabled { background: #94a3b8; cursor: not-allowed; }
     .error-msg { color: #dc2626; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
+    .success-msg { color: #166534; background: #dcfce7; border: 1px solid #86efac; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
 
-    .forgot-link-row {
-      display: flex;
-      justify-content: flex-end;
-      margin-top: -2px;
-    }
-    .forgot-link-btn {
-      background: none;
-      border: none;
-      color: #1d4ed8;
-      font-size: 12.5px;
-      font-weight: 800;
-      cursor: pointer;
-      padding: 2px 4px;
-      text-decoration: underline;
-    }
-    .back-link-btn {
-      background: #f1f5f9;
-      border: 1px solid #cbd5e1;
-      color: var(--navy);
-      font-size: 12.5px;
-      font-weight: 800;
-      padding: 9px;
-      border-radius: 10px;
-      cursor: pointer;
-      text-align: center;
-    }
-
-    .otp-box {
-      background: #fffbeb;
-      border: 1.5px solid #fcd34d;
-      border-radius: 12px;
-      padding: 11px;
-      display: grid;
-      gap: 8px;
-    }
-    .otp-header-row {
+    .pw-helper-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--navy);
-    }
-    .otp-timer-pill {
-      background: #dc2626;
-      color: #fff;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 800;
-    }
-    .otp-timer-pill.expired { background: #64748b; }
-    .otp-hint-banner {
-      background: #ecfdf5;
-      border: 1px solid #a7f3d0;
-      color: #065f46;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 7px 9px;
-      border-radius: 8px;
+      gap: 8px;
+      margin-top: -4px;
+      padding: 0 2px;
     }
     .pw-helper {
       font-size: 11px;
       color: var(--muted);
-      margin-top: -5px;
-      padding-left: 2px;
+    }
+    .forgot-link {
+      background: none;
+      border: none;
+      color: var(--gold-dark);
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: underline;
+    }
+    .forgot-banner {
+      background: #f8fafc;
+      border: 1px solid #dbe4f0;
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--navy);
     }
 
     .app-shell { padding-bottom: 84px; }
@@ -881,7 +817,7 @@ HTML_APP = """<!DOCTYPE html>
           </svg>
         </div>
         <h1>Welcome to MSGI One</h1>
-        <p id="authSubtitle">Sign in or create your verified MSEC • MSSM • MCW • IIET account</p>
+        <p id="authSubtitle">Sign in or create your MSEC • MSSM • MCW • IIET account</p>
       </div>
 
       <div class="auth-tabs" id="authTabsBar">
@@ -907,37 +843,35 @@ HTML_APP = """<!DOCTYPE html>
       <!-- SIGN IN VIEW -->
       <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
         <input id="loginId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="6-digit number or 6-letter word password" required />
-        <div class="pw-helper">Password: 6-digit number (e.g., 482910) or 6-letter word (e.g., arjun1)</div>
-        <div class="forgot-link-row" id="forgotLinkRow">
-          <button type="button" class="forgot-link-btn" onclick="openForgotPasswordPage()">Forgot Password?</button>
+        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Your unique 6-character password" required />
+        <div class="pw-helper-row">
+          <span class="pw-helper">6-digit number or 6-letter word</span>
+          <button type="button" class="forgot-link" onclick="switchAuthMode('forgot')">Forgot Password?</button>
         </div>
         <div class="error-msg" id="loginError"></div>
+        <div class="success-msg" id="loginSuccess"></div>
         <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
       </form>
 
-      <!-- FORGOT PASSWORD PAGE VIEW -->
-      <form class="form-grid hidden" id="forgotPasswordForm" onsubmit="handleForgotPasswordReset(event)">
-        <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:10px 12px;border-radius:11px;font-size:12.5px;font-weight:700;">
-          Reset Password via Gmail OTP
+      <!-- FORGOT PASSWORD VIEW -->
+      <form class="form-grid hidden" id="forgotForm" onsubmit="handleForgotPassword(event)">
+        <div class="forgot-banner">
+          <strong>Reset Your 6-Character Password</strong><br/>
+          Verify your registered ID, Full Name, and Institution to set a new unique 6-character password.
         </div>
-        <input id="forgotEmailInput" type="email" placeholder="Enter your registered Gmail (e.g., arjun.kumar@gmail.com)" required oninput="resetForgotOtpState()" />
-        <button type="button" id="sendForgotOtpBtn" class="btn-otp-send" onclick="requestForgotGmailOtp()">Send 6-Digit Reset OTP to Gmail →</button>
-
-        <div id="forgotOtpVerifyBox" class="otp-box hidden">
-          <div class="otp-header-row">
-            <span>Enter 6-Digit Reset OTP</span>
-            <span id="forgotOtpCountdownPill" class="otp-timer-pill">60s left</span>
-          </div>
-          <div id="forgotOtpDeliveryMsg" class="otp-hint-banner"></div>
-          <input id="forgotOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP from Gmail within 60s" required />
-          <input id="forgotNewPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create New Password (6 digits or 6-letter word)" required />
-          <div class="pw-helper">New Password: any 6-digit number or 6-letter word</div>
-        </div>
-
+        <input id="forgotId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
+        <input id="forgotName" placeholder="Registered Full Name (e.g., Arjun Kumar)" required />
+        <select id="forgotInst">
+          <option value="MSEC">MSEC</option>
+          <option value="MSSM">MSSM</option>
+          <option value="MCW">MCW</option>
+          <option value="IIET">IIET</option>
+        </select>
+        <input id="forgotNewPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="New Unique Password (6 digits or 6 letters)" required />
+        <div class="pw-helper">Must be a unique 6-character password not used by anyone else</div>
         <div class="error-msg" id="forgotError"></div>
-        <button type="submit" id="resetSubmitBtn" class="btn-primary hidden">Verify OTP & Update Password →</button>
-        <button type="button" class="back-link-btn" onclick="closeForgotPasswordPage()">← Back to Sign In</button>
+        <button type="submit" class="btn-primary">Reset Password & Sign In →</button>
+        <button type="button" class="btn-cancel" style="width:100%;" onclick="switchAuthMode('signin')">← Back to Sign In</button>
       </form>
 
       <!-- REGISTER VIEW -->
@@ -953,23 +887,10 @@ HTML_APP = """<!DOCTYPE html>
           </div>
         </div>
 
-        <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required oninput="resetOtpState()" />
+        <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
 
-        <div id="gmailOtpSection" class="form-grid" style="gap:8px;">
-          <button type="button" id="sendOtpBtn" class="btn-otp-send" onclick="requestGmailOtp()">Send 6-Digit OTP to Gmail →</button>
-
-          <div id="otpVerifyBox" class="otp-box hidden">
-            <div class="otp-header-row">
-              <span>Enter 6-Digit Gmail OTP</span>
-              <span id="otpCountdownPill" class="otp-timer-pill">60s left</span>
-            </div>
-            <div id="otpDeliveryMsg" class="otp-hint-banner"></div>
-            <input id="regOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP from Gmail within 60s" />
-          </div>
-        </div>
-
-        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Password (6 digits or 6-letter word)" required />
-        <div class="pw-helper">Choose any 6-digit number (e.g., 920415) or 6-letter word (e.g., msec30)</div>
+        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Your Unique Password (6 digits or 6 letters)" required />
+        <div class="pw-helper">One unique 6-character password for your account (e.g., 920415 or msec30)</div>
 
         <input id="regName" placeholder="Full Name (e.g., Arjun Kumar)" required />
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -995,7 +916,7 @@ HTML_APP = """<!DOCTYPE html>
           <input type="checkbox" id="regMentor" /> Available for Mentorship / Referrals
         </label>
         <div class="error-msg" id="registerError"></div>
-        <button type="submit" class="btn-primary">Verify & Create Account →</button>
+        <button type="submit" class="btn-primary">Create Account →</button>
       </form>
     </div>
   </div>
@@ -1498,12 +1419,6 @@ HTML_APP = """<!DOCTYPE html>
     let regPhotoDataUrl = '';
     let editPhotoDataUrl = '';
 
-    // 60-Second OTP Countdown state
-    let otpTimerInterval = null;
-    let otpSecondsLeft = 0;
-    let forgotOtpTimerInterval = null;
-    let forgotOtpSecondsLeft = 0;
-
     function compressImageToDataUrl(file, maxSize = 260) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -1706,42 +1621,24 @@ HTML_APP = """<!DOCTYPE html>
     }
 
     function switchAuthMode(mode) {
-      closeForgotPasswordPage(false);
       const isSignIn = mode === 'signin';
+      const isRegister = mode === 'register';
+      const isForgot = mode === 'forgot';
+
       document.getElementById('tabBtnSignIn').classList.toggle('active', isSignIn);
-      document.getElementById('tabBtnRegister').classList.toggle('active', !isSignIn);
+      document.getElementById('tabBtnRegister').classList.toggle('active', isRegister);
       document.getElementById('signInForm').classList.toggle('hidden', !isSignIn);
-      document.getElementById('registerForm').classList.toggle('hidden', isSignIn);
+      document.getElementById('registerForm').classList.toggle('hidden', !isRegister);
+      document.getElementById('forgotForm').classList.toggle('hidden', !isForgot);
+
       document.getElementById('loginError').style.display = 'none';
+      document.getElementById('loginSuccess').style.display = 'none';
       document.getElementById('registerError').style.display = 'none';
-    }
-
-    function openForgotPasswordPage() {
-      document.getElementById('authTabsBar').classList.add('hidden');
-      document.getElementById('providerGridBar').classList.add('hidden');
-      document.getElementById('signInForm').classList.add('hidden');
-      document.getElementById('registerForm').classList.add('hidden');
-      document.getElementById('forgotPasswordForm').classList.remove('hidden');
-      document.getElementById('authSubtitle').textContent = 'Check your Gmail inbox and enter the OTP within 60 seconds';
-      const typedLogin = document.getElementById('loginId').value.trim();
-      if (typedLogin.includes('@')) {
-        document.getElementById('forgotEmailInput').value = typedLogin;
-      }
-      resetForgotOtpState();
       document.getElementById('forgotError').style.display = 'none';
-    }
 
-    function closeForgotPasswordPage(restoreSignIn = true) {
-      resetForgotOtpState();
-      document.getElementById('forgotPasswordForm').classList.add('hidden');
-      document.getElementById('authTabsBar').classList.remove('hidden');
-      document.getElementById('providerGridBar').classList.remove('hidden');
-      document.getElementById('authSubtitle').textContent = 'Sign in or create your verified MSEC • MSSM • MCW • IIET account';
-      if (restoreSignIn) {
-        document.getElementById('tabBtnSignIn').classList.add('active');
-        document.getElementById('tabBtnRegister').classList.remove('active');
-        document.getElementById('signInForm').classList.remove('hidden');
-        document.getElementById('registerForm').classList.add('hidden');
+      if (isForgot) {
+        const typedId = document.getElementById('loginId').value.trim();
+        if (typedId) document.getElementById('forgotId').value = typedId;
       }
     }
 
@@ -1757,206 +1654,7 @@ HTML_APP = """<!DOCTYPE html>
 
       document.getElementById('loginId').placeholder = placeholder;
       document.getElementById('regId').placeholder = placeholder;
-
-      document.getElementById('forgotLinkRow').classList.toggle('hidden', provider !== 'Gmail');
-
-      const otpSection = document.getElementById('gmailOtpSection');
-      const otpInput = document.getElementById('regOtpInput');
-      if (provider === 'Gmail') {
-        otpSection.classList.remove('hidden');
-        otpInput.required = true;
-      } else {
-        otpSection.classList.add('hidden');
-        otpInput.required = false;
-        resetOtpState();
-      }
-    }
-
-    function resetOtpState() {
-      if (otpTimerInterval) {
-        clearInterval(otpTimerInterval);
-        otpTimerInterval = null;
-      }
-      otpSecondsLeft = 0;
-      document.getElementById('otpVerifyBox').classList.add('hidden');
-      const btn = document.getElementById('sendOtpBtn');
-      btn.disabled = false;
-      btn.textContent = 'Send 6-Digit OTP to Gmail →';
-    }
-
-    function startOtpCountdown(seconds) {
-      if (otpTimerInterval) clearInterval(otpTimerInterval);
-      otpSecondsLeft = seconds;
-      const pill = document.getElementById('otpCountdownPill');
-      const btn = document.getElementById('sendOtpBtn');
-      pill.classList.remove('expired');
-      pill.textContent = `${otpSecondsLeft}s left`;
-      btn.disabled = true;
-      btn.textContent = `OTP Sent (${otpSecondsLeft}s)...`;
-
-      otpTimerInterval = setInterval(() => {
-        otpSecondsLeft -= 1;
-        if (otpSecondsLeft > 0) {
-          pill.textContent = `${otpSecondsLeft}s left`;
-          btn.textContent = `OTP Sent (${otpSecondsLeft}s)...`;
-        } else {
-          clearInterval(otpTimerInterval);
-          otpTimerInterval = null;
-          pill.textContent = 'Expired (0s)';
-          pill.classList.add('expired');
-          btn.disabled = false;
-          btn.textContent = 'Resend 6-Digit OTP →';
-        }
-      }, 1000);
-    }
-
-    function resetForgotOtpState() {
-      if (forgotOtpTimerInterval) {
-        clearInterval(forgotOtpTimerInterval);
-        forgotOtpTimerInterval = null;
-      }
-      forgotOtpSecondsLeft = 0;
-      document.getElementById('forgotOtpVerifyBox').classList.add('hidden');
-      document.getElementById('resetSubmitBtn').classList.add('hidden');
-      const btn = document.getElementById('sendForgotOtpBtn');
-      btn.disabled = false;
-      btn.textContent = 'Send 6-Digit Reset OTP to Gmail →';
-    }
-
-    function startForgotOtpCountdown(seconds) {
-      if (forgotOtpTimerInterval) clearInterval(forgotOtpTimerInterval);
-      forgotOtpSecondsLeft = seconds;
-      const pill = document.getElementById('forgotOtpCountdownPill');
-      const btn = document.getElementById('sendForgotOtpBtn');
-      pill.classList.remove('expired');
-      pill.textContent = `${forgotOtpSecondsLeft}s left`;
-      btn.disabled = true;
-      btn.textContent = `Reset OTP Sent (${forgotOtpSecondsLeft}s)...`;
-
-      forgotOtpTimerInterval = setInterval(() => {
-        forgotOtpSecondsLeft -= 1;
-        if (forgotOtpSecondsLeft > 0) {
-          pill.textContent = `${forgotOtpSecondsLeft}s left`;
-          btn.textContent = `Reset OTP Sent (${forgotOtpSecondsLeft}s)...`;
-        } else {
-          clearInterval(forgotOtpTimerInterval);
-          forgotOtpTimerInterval = null;
-          pill.textContent = 'Expired (0s)';
-          pill.classList.add('expired');
-          btn.disabled = false;
-          btn.textContent = 'Resend 6-Digit Reset OTP →';
-        }
-      }, 1000);
-    }
-
-    async function requestForgotGmailOtp() {
-      const err = document.getElementById('forgotError');
-      err.style.display = 'none';
-      const email = document.getElementById('forgotEmailInput').value.trim();
-      if (!email) {
-        err.textContent = 'Please enter your registered Gmail address first.';
-        err.style.display = 'block';
-        return;
-      }
-
-      const btn = document.getElementById('sendForgotOtpBtn');
-      btn.disabled = true;
-      btn.textContent = 'Sending Reset OTP to Gmail...';
-
-      const res = await fetch('/api/auth/forgot-password/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        err.textContent = data.detail || 'Could not send reset OTP.';
-        err.style.display = 'block';
-        btn.disabled = false;
-        btn.textContent = 'Send 6-Digit Reset OTP to Gmail →';
-        return;
-      }
-
-      document.getElementById('forgotOtpVerifyBox').classList.remove('hidden');
-      document.getElementById('resetSubmitBtn').classList.remove('hidden');
-      const msgBox = document.getElementById('forgotOtpDeliveryMsg');
-      msgBox.textContent = `✓ 6-digit OTP sent to ${data.email}. Check your Gmail inbox and type it below within 60 seconds!`;
-      document.getElementById('forgotOtpInput').value = '';
-      document.getElementById('forgotOtpInput').focus();
-      startForgotOtpCountdown(data.expires_in || 60);
-    }
-
-    async function handleForgotPasswordReset(e) {
-      e.preventDefault();
-      const err = document.getElementById('forgotError');
-      err.style.display = 'none';
-
-      const email = document.getElementById('forgotEmailInput').value.trim();
-      const otp = document.getElementById('forgotOtpInput').value.trim();
-      const new_password = document.getElementById('forgotNewPassword').value;
-
-      if (!otp || otp.length !== 6) {
-        err.textContent = 'Enter the 6-digit OTP sent to your Gmail within 60 seconds.';
-        err.style.display = 'block';
-        return;
-      }
-
-      const res = await fetch('/api/auth/forgot-password/reset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, new_password })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        err.textContent = data.detail || 'Could not reset password.';
-        err.style.display = 'block';
-        return;
-      }
-
-      resetForgotOtpState();
-      closeForgotPasswordPage(true);
-      currentUser = data;
-      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
-      enterApp();
-    }
-
-    async function requestGmailOtp() {
-      const err = document.getElementById('registerError');
-      err.style.display = 'none';
-      const email = document.getElementById('regId').value.trim();
-      if (!email) {
-        err.textContent = 'Please enter your Gmail address first.';
-        err.style.display = 'block';
-        return;
-      }
-
-      const btn = document.getElementById('sendOtpBtn');
-      btn.disabled = true;
-      btn.textContent = 'Sending OTP to Gmail...';
-
-      const res = await fetch('/api/auth/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        err.textContent = data.detail || 'Could not send OTP.';
-        err.style.display = 'block';
-        btn.disabled = false;
-        btn.textContent = 'Send 6-Digit OTP to Gmail →';
-        return;
-      }
-
-      document.getElementById('otpVerifyBox').classList.remove('hidden');
-      const msgBox = document.getElementById('otpDeliveryMsg');
-      msgBox.textContent = `✓ 6-digit OTP sent to ${data.email}. Check your Gmail inbox and type it below within 60 seconds!`;
-      document.getElementById('regOtpInput').value = '';
-      document.getElementById('regOtpInput').focus();
-      startOtpCountdown(data.expires_in || 60);
+      document.getElementById('forgotId').placeholder = placeholder;
     }
 
     async function handleLogin(e) {
@@ -1986,17 +1684,40 @@ HTML_APP = """<!DOCTYPE html>
       enterApp();
     }
 
+    async function handleForgotPassword(e) {
+      e.preventDefault();
+      const err = document.getElementById('forgotError');
+      err.style.display = 'none';
+
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auth_provider: selectedProvider,
+          auth_identifier: document.getElementById('forgotId').value,
+          name: document.getElementById('forgotName').value,
+          institution: document.getElementById('forgotInst').value,
+          new_password: document.getElementById('forgotNewPassword').value
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        err.textContent = data.detail || 'Could not reset password.';
+        err.style.display = 'block';
+        return;
+      }
+
+      currentUser = data;
+      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
+      e.target.reset();
+      enterApp();
+    }
+
     async function handleRegister(e) {
       e.preventDefault();
       const err = document.getElementById('registerError');
       err.style.display = 'none';
-
-      const otpVal = selectedProvider === 'Gmail' ? document.getElementById('regOtpInput').value.trim() : null;
-      if (selectedProvider === 'Gmail' && (!otpVal || otpVal.length !== 6)) {
-        err.textContent = 'Click "Send 6-Digit OTP to Gmail" and enter the 6-digit code from your Gmail within 60 seconds.';
-        err.style.display = 'block';
-        return;
-      }
 
       const res = await fetch('/api/auth/register', {
         method: 'POST',
@@ -2004,7 +1725,6 @@ HTML_APP = """<!DOCTYPE html>
         body: JSON.stringify({
           auth_provider: selectedProvider,
           auth_identifier: document.getElementById('regId').value,
-          otp: otpVal,
           password: document.getElementById('regPassword').value,
           name: document.getElementById('regName').value,
           institution: document.getElementById('regInst').value,
@@ -2025,7 +1745,6 @@ HTML_APP = """<!DOCTYPE html>
         return;
       }
 
-      resetOtpState();
       clearSelectedPhoto('reg');
       currentUser = await res.json();
       localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
@@ -2055,6 +1774,7 @@ HTML_APP = """<!DOCTYPE html>
       activeGroupId = 0;
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('authScreen').classList.remove('hidden');
+      switchAuthMode('signin');
     }
 
     function openModal(id) { document.getElementById(id).classList.add('open'); }
@@ -2848,122 +2568,6 @@ def list_cities():
     return sorted(by_base.values())
 
 
-@app.post("/api/auth/send-otp")
-def send_gmail_otp(payload: OtpRequestPayload):
-    verified_email = normalize_auth_id("Gmail", payload.email)
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (verified_email,))
-    existing = cur.fetchone()
-    cur.close()
-    conn.close()
-    if existing:
-        raise HTTPException(
-            status_code=400,
-            detail="Account already exists! Switch to 'I Already Have an Account' to Sign In."
-        )
-
-    otp_code = f"{random.randint(100000, 999999)}"
-    OTP_STORE[verified_email] = {
-        "otp": otp_code,
-        "expires_at": time.time() + OTP_TTL_SECONDS
-    }
-
-    email_sent = send_gmail_otp_email(verified_email, otp_code, "Verification")
-    if not email_sent:
-        OTP_STORE.pop(verified_email, None)
-        raise HTTPException(
-            status_code=500,
-            detail="Could not send OTP to Gmail. Verify BREVO_API_KEY and SENDER_EMAIL in Render."
-        )
-    return {
-        "email": verified_email,
-        "expires_in": OTP_TTL_SECONDS,
-        "email_sent": True
-    }
-
-
-@app.post("/api/auth/forgot-password/send-otp")
-def send_forgot_password_otp(payload: OtpRequestPayload):
-    verified_email = normalize_auth_id("Gmail", payload.email)
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT id FROM members WHERE auth_provider = 'Gmail' AND auth_identifier = %s",
-        (verified_email,)
-    )
-    existing = cur.fetchone()
-    cur.close()
-    conn.close()
-    if not existing:
-        raise HTTPException(
-            status_code=404,
-            detail="No Gmail account found with this address. Create a new account first."
-        )
-
-    otp_code = f"{random.randint(100000, 999999)}"
-    RESET_OTP_STORE[verified_email] = {
-        "otp": otp_code,
-        "expires_at": time.time() + OTP_TTL_SECONDS
-    }
-
-    email_sent = send_gmail_otp_email(verified_email, otp_code, "Password Reset")
-    if not email_sent:
-        RESET_OTP_STORE.pop(verified_email, None)
-        raise HTTPException(
-            status_code=500,
-            detail="Could not send reset OTP to Gmail. Verify BREVO_API_KEY and SENDER_EMAIL in Render."
-        )
-    return {
-        "email": verified_email,
-        "expires_in": OTP_TTL_SECONDS,
-        "email_sent": True
-    }
-
-
-@app.post("/api/auth/forgot-password/reset")
-def reset_password_with_otp(payload: ResetPasswordPayload):
-    verified_email = normalize_auth_id("Gmail", payload.email)
-    clean_pw = validate_six_char_password(payload.new_password)
-
-    record = RESET_OTP_STORE.get(verified_email)
-    if not record:
-        raise HTTPException(
-            status_code=400,
-            detail="Please click 'Send 6-Digit Reset OTP to Gmail' first."
-        )
-    if time.time() > record["expires_at"]:
-        RESET_OTP_STORE.pop(verified_email, None)
-        raise HTTPException(
-            status_code=400,
-            detail="Reset OTP expired (60s limit). Click 'Resend 6-Digit Reset OTP' to get a new code."
-        )
-    if not payload.otp or payload.otp.strip() != record["otp"]:
-        raise HTTPException(
-            status_code=400,
-            detail="Incorrect 6-digit OTP. Check your Gmail and try again."
-        )
-    RESET_OTP_STORE.pop(verified_email, None)
-
-    new_hash = hash_password(clean_pw)
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        "UPDATE members SET password_hash = %s WHERE auth_provider = 'Gmail' AND auth_identifier = %s RETURNING *",
-        (new_hash, verified_email)
-    )
-    row = cur.fetchone()
-    conn.commit()
-    cur.close()
-    conn.close()
-
-    if not row:
-        raise HTTPException(status_code=404, detail="Account not found.")
-    return sanitize_member(row)
-
-
 @app.post("/api/auth/register")
 def register_user(payload: RegisterPayload):
     if not payload.name.strip() or not payload.city.strip():
@@ -2971,63 +2575,66 @@ def register_user(payload: RegisterPayload):
 
     clean_pw = validate_six_char_password(payload.password)
     verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
-
-    if payload.auth_provider == "Gmail":
-        record = OTP_STORE.get(verified_id)
-        if not record:
-            raise HTTPException(
-                status_code=400,
-                detail="Please click 'Send 6-Digit OTP to Gmail' first."
-            )
-        if time.time() > record["expires_at"]:
-            OTP_STORE.pop(verified_id, None)
-            raise HTTPException(
-                status_code=400,
-                detail="OTP expired (60s limit). Click 'Resend 6-Digit OTP' to get a new code."
-            )
-        if not payload.otp or payload.otp.strip() != record["otp"]:
-            raise HTTPException(
-                status_code=400,
-                detail="Incorrect 6-digit OTP. Check your Gmail and try again."
-            )
-        OTP_STORE.pop(verified_id, None)
-
     pw_hash = hash_password(clean_pw)
     lat, lng = resolve_coords(payload.city)
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
 
     conn = get_db()
     cur = conn.cursor()
+
     cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (verified_id,))
     existing = cur.fetchone()
     if existing:
         cur.close()
         conn.close()
-        raise HTTPException(status_code=400, detail="Account already exists! Switch to 'I Already Have an Account' to Sign In.")
+        raise HTTPException(
+            status_code=400,
+            detail="Account already exists! Switch to 'I Already Have an Account' to Sign In."
+        )
 
-    cur.execute("""
-        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, photo_url, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        RETURNING *
-    """, (
-        payload.name.strip(),
-        payload.institution.strip(),
-        payload.department.strip(),
-        payload.batch.strip(),
-        payload.member_type.strip(),
-        payload.role_org.strip(),
-        payload.city.strip(),
-        1 if payload.mentor_available else 0,
-        lat,
-        lng,
-        payload.auth_provider.strip(),
-        verified_id,
-        pw_hash,
-        (payload.photo_url or "").strip(),
-        now,
-    ))
-    row = cur.fetchone()
-    conn.commit()
+    cur.execute("SELECT id FROM members WHERE password_hash = %s", (pw_hash,))
+    existing_pw = cur.fetchone()
+    if existing_pw:
+        cur.close()
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail="This password is already taken by another member. Please create a unique 6-character password."
+        )
+
+    try:
+        cur.execute("""
+            INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, photo_url, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING *
+        """, (
+            payload.name.strip(),
+            payload.institution.strip(),
+            payload.department.strip(),
+            payload.batch.strip(),
+            payload.member_type.strip(),
+            payload.role_org.strip(),
+            payload.city.strip(),
+            1 if payload.mentor_available else 0,
+            lat,
+            lng,
+            payload.auth_provider.strip(),
+            verified_id,
+            pw_hash,
+            (payload.photo_url or "").strip(),
+            now,
+        ))
+        row = cur.fetchone()
+        conn.commit()
+    except psycopg2.IntegrityError:
+        conn.rollback()
+        cur.close()
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail="Account or password already exists. Please use a unique ID and unique 6-character password."
+        )
+
     cur.close()
     conn.close()
     return sanitize_member(row)
@@ -3052,9 +2659,63 @@ def login_user(payload: LoginPayload):
     if not row:
         raise HTTPException(status_code=404, detail="No account found with this ID. Click 'Create New Account' first.")
     if row["password_hash"] != pw_hash:
-        raise HTTPException(status_code=401, detail="Incorrect 6-character password. Please try again.")
+        raise HTTPException(status_code=401, detail="Incorrect 6-character password. Please try again or click 'Forgot Password?'.")
 
     return sanitize_member(row)
+
+
+@app.post("/api/auth/forgot-password")
+def reset_forgotten_password(payload: ForgotPasswordResetPayload):
+    clean_pw = validate_six_char_password(payload.new_password)
+    verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
+    new_pw_hash = hash_password(clean_pw)
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT * FROM members WHERE auth_provider = %s AND auth_identifier = %s",
+        (payload.auth_provider.strip(), verified_id)
+    )
+    row = cur.fetchone()
+    if not row:
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=404, detail="No account found with this ID.")
+
+    if row["name"].strip().lower() != payload.name.strip().lower() or row["institution"].strip().upper() != payload.institution.strip().upper():
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=401, detail="Full Name or Institution does not match this account.")
+
+    cur.execute("SELECT id FROM members WHERE password_hash = %s AND id != %s", (new_pw_hash, row["id"]))
+    taken = cur.fetchone()
+    if taken:
+        cur.close()
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail="This password is already taken by another member. Please choose a unique 6-character password."
+        )
+
+    try:
+        cur.execute(
+            "UPDATE members SET password_hash = %s WHERE id = %s RETURNING *",
+            (new_pw_hash, row["id"])
+        )
+        updated = cur.fetchone()
+        conn.commit()
+    except psycopg2.IntegrityError:
+        conn.rollback()
+        cur.close()
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail="This password is already taken by another member. Please choose a unique 6-character password."
+        )
+
+    cur.close()
+    conn.close()
+    return sanitize_member(updated)
 
 
 @app.put("/api/members/{member_id}")

@@ -6,6 +6,10 @@ import urllib.parse
 import json
 import re
 import hashlib
+import random
+import time
+import smtplib
+from email.message import EmailMessage
 from datetime import datetime
 from typing import Optional, List
 from fastapi import FastAPI, HTTPException
@@ -23,6 +27,14 @@ app.add_middleware(
 )
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
+SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASS = os.environ.get("SMTP_PASS", "")
+
+# In-memory OTP store: { email: {"otp": "123456", "expires_at": float} }
+OTP_STORE = {}
+OTP_TTL_SECONDS = 30
 
 CITY_COORDS = {
     # India - Tamil Nadu & South India (25)
@@ -144,6 +156,16 @@ CITY_COORDS = {
 }
 
 
+def validate_six_char_password(pw: str) -> str:
+    cleaned = pw.strip()
+    if not re.match(r"^[A-Za-z0-9]{6}$", cleaned):
+        raise HTTPException(
+            status_code=400,
+            detail="Password must be exactly 6 characters (a 6-digit number or a 6-letter word)."
+        )
+    return cleaned
+
+
 def hash_password(pw: str) -> str:
     return hashlib.sha256(("msgi_salt_2026_" + pw.strip()).encode()).hexdigest()
 
@@ -178,6 +200,27 @@ def normalize_auth_id(auth_provider: str, auth_identifier: str) -> str:
         return val.lower()
     else:
         raise HTTPException(status_code=400, detail="Choose Gmail, GitHub, or Apple ID.")
+
+
+def send_gmail_otp_email(recipient_email: str, otp_code: str) -> bool:
+    if not SMTP_USER or not SMTP_PASS:
+        return False
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = f"MSGI One Verification OTP: {otp_code} (Valid for 30s)"
+        msg["From"] = SMTP_USER
+        msg["To"] = recipient_email
+        msg.set_content(
+            f"Your MSGI One verification code is: {otp_code}\n\n"
+            f"Enter this 6-digit OTP in the app within 30 seconds to verify your Gmail account."
+        )
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=8) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASS)
+            server.send_message(msg)
+        return True
+    except Exception:
+        return False
 
 
 def resolve_coords(city_text: str):
@@ -326,6 +369,10 @@ def init_db():
 init_db()
 
 
+class OtpRequestPayload(BaseModel):
+    email: str
+
+
 class RegisterPayload(BaseModel):
     name: str
     institution: str
@@ -337,6 +384,7 @@ class RegisterPayload(BaseModel):
     mentor_available: bool = False
     auth_provider: str
     auth_identifier: str
+    otp: Optional[str] = None
     password: str
 
 
@@ -505,7 +553,50 @@ HTML_APP = """<!DOCTYPE html>
     input, select, textarea { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid #d8e0ec; font-size: 14px; background: #fff; color: var(--text); }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
     .btn-primary { width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--gold); color: var(--navy); font-weight: 800; font-size: 14px; cursor: pointer; margin-top: 4px; }
+    .btn-otp-send { width: 100%; padding: 11px; border-radius: 11px; border: none; background: var(--navy); color: #fff; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .btn-otp-send:disabled { background: #94a3b8; cursor: not-allowed; }
     .error-msg { color: #dc2626; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
+
+    .otp-box {
+      background: #fffbeb;
+      border: 1.5px solid #fcd34d;
+      border-radius: 12px;
+      padding: 11px;
+      display: grid;
+      gap: 8px;
+    }
+    .otp-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--navy);
+    }
+    .otp-timer-pill {
+      background: #dc2626;
+      color: #fff;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+    .otp-timer-pill.expired { background: #64748b; }
+    .otp-hint-banner {
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 9px;
+      border-radius: 8px;
+    }
+    .pw-helper {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: -5px;
+      padding-left: 2px;
+    }
 
     .app-shell { padding-bottom: 84px; }
     .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 16px 16px 22px; }
@@ -627,7 +718,7 @@ HTML_APP = """<!DOCTYPE html>
           </svg>
         </div>
         <h1>Welcome to MSGI One</h1>
-        <p>Sign in or create your verified MSEC • MSSM • MCW account</p>
+        <p>Sign in or create your verified MSEC • MSSM • MCW • IIET account</p>
       </div>
 
       <div class="auth-tabs">
@@ -652,29 +743,41 @@ HTML_APP = """<!DOCTYPE html>
 
       <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
         <input id="loginId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="loginPassword" type="password" placeholder="Enter your Password" required />
+        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="6-digit number or 6-letter word password" required />
+        <div class="pw-helper">Password: 6-digit number (e.g., 482910) or 6-letter word (e.g., arjun1)</div>
         <div class="error-msg" id="loginError"></div>
         <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
       </form>
 
       <form class="form-grid hidden" id="registerForm" onsubmit="handleRegister(event)">
-        <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="regPassword" type="password" placeholder="Create a Password (min 4 chars)" required minlength="4" />
+        <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required oninput="resetOtpState()" />
+
+        <!-- Gmail 30-second OTP Section -->
+        <div id="gmailOtpSection" class="form-grid" style="gap:8px;">
+          <button type="button" id="sendOtpBtn" class="btn-otp-send" onclick="requestGmailOtp()">Send 6-Digit OTP to Gmail →</button>
+
+          <div id="otpVerifyBox" class="otp-box hidden">
+            <div class="otp-header-row">
+              <span>Enter 6-Digit Gmail OTP</span>
+              <span id="otpCountdownPill" class="otp-timer-pill">30s left</span>
+            </div>
+            <div id="otpDeliveryMsg" class="otp-hint-banner"></div>
+            <input id="regOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP within 30s" />
+          </div>
+        </div>
+
+        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Password (6 digits or 6-letter word)" required />
+        <div class="pw-helper">Choose any 6-digit number (e.g., 920415) or 6-letter word (e.g., msec30)</div>
+
         <input id="regName" placeholder="Full Name (e.g., Arjun Kumar)" required />
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <select id="regInst">
+          <select id="regInst" onchange="updateRegDepartments()">
             <option value="MSEC">MSEC</option>
             <option value="MSSM">MSSM</option>
             <option value="MCW">MCW</option>
+            <option value="IIET">IIET</option>
           </select>
-          <select id="regDept">
-            <option value="IT">IT</option>
-            <option value="CSE">CSE</option>
-            <option value="ECE">ECE</option>
-            <option value="EEE">EEE</option>
-            <option value="MECH">MECH</option>
-            <option value="MBA">MBA</option>
-          </select>
+          <select id="regDept"></select>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <input id="regBatch" placeholder="Batch (e.g., '30)" required />
@@ -722,7 +825,7 @@ HTML_APP = """<!DOCTYPE html>
         <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;" id="loggedUserBadge">✓ Verified</span>
       </div>
 
-      <div class="eyebrow">MSEC • MSSM • MCW UNIFIED NETWORK</div>
+      <div class="eyebrow">MSEC • MSSM • MCW • IIET UNIFIED NETWORK</div>
       <h1>Connect, Accept & Chat 1-to-1 or in Groups.</h1>
 
       <div class="stats">
@@ -745,21 +848,14 @@ HTML_APP = """<!DOCTYPE html>
       <section id="tab-directory">
         <div class="filter-card">
           <input type="text" id="searchInput" placeholder="Search name, role, company, or city..." oninput="renderDirectory()" />
-          <select id="instFilter" onchange="renderDirectory()">
-            <option value="">All Institutions (MSEC, MSSM, MCW)</option>
+          <select id="instFilter" onchange="onInstFilterChange()">
+            <option value="">All Institutions (MSEC, MSSM, MCW, IIET)</option>
             <option value="MSEC">MSEC (Engineering)</option>
             <option value="MSSM">MSSM (Management)</option>
             <option value="MCW">MCW (Arts & Science)</option>
+            <option value="IIET">IIET (Engineering & Technology)</option>
           </select>
-          <select id="deptFilter" onchange="renderDirectory()">
-            <option value="">All Departments</option>
-            <option value="IT">Information Technology (IT)</option>
-            <option value="CSE">Computer Science (CSE)</option>
-            <option value="ECE">Electronics (ECE)</option>
-            <option value="EEE">Electrical (EEE)</option>
-            <option value="MECH">Mechanical (MECH)</option>
-            <option value="MBA">MBA / Management</option>
-          </select>
+          <select id="deptFilter" onchange="renderDirectory()"></select>
           <select id="cityFilter" onchange="renderDirectory()">
             <option value="">All Global Cities (105 Hubs)</option>
           </select>
@@ -965,6 +1061,87 @@ HTML_APP = """<!DOCTYPE html>
   </div>
 
   <script>
+    const INST_DEPARTMENTS = {
+      MSEC: [
+        { value: 'IT', label: 'Information Technology (IT)' },
+        { value: 'CSE', label: 'Computer Science (CSE)' },
+        { value: 'ECE', label: 'Electronics (ECE)' },
+        { value: 'EEE', label: 'Electrical (EEE)' },
+        { value: 'MECH', label: 'Mechanical (MECH)' },
+        { value: 'CIVIL', label: 'Civil Engineering (CIVIL)' },
+        { value: 'AIDS', label: 'AI & Data Science (AI&DS)' }
+      ],
+      IIET: [
+        { value: 'IT', label: 'Information Technology (IT)' },
+        { value: 'CSE', label: 'Computer Science (CSE)' },
+        { value: 'ECE', label: 'Electronics (ECE)' },
+        { value: 'EEE', label: 'Electrical (EEE)' },
+        { value: 'MECH', label: 'Mechanical (MECH)' },
+        { value: 'CIVIL', label: 'Civil Engineering (CIVIL)' },
+        { value: 'AIDS', label: 'AI & Data Science (AI&DS)' }
+      ],
+      MCW: [
+        { value: 'CS', label: 'B.Sc. Computer Science (CS)' },
+        { value: 'BCA', label: 'Computer Applications (BCA)' },
+        { value: 'BCOM', label: 'Commerce (B.Com)' },
+        { value: 'BBA', label: 'Business Administration (BBA)' },
+        { value: 'ENGLISH', label: 'B.A. English Literature' },
+        { value: 'MATHS', label: 'B.Sc. Mathematics' },
+        { value: 'PHYSICS', label: 'B.Sc. Physics' },
+        { value: 'CHEMISTRY', label: 'B.Sc. Chemistry' },
+        { value: 'BIO', label: 'B.Sc. Biochemistry / Microbiology' },
+        { value: 'VISCOM', label: 'B.Sc. Visual Communication' }
+      ],
+      MSSM: [
+        { value: 'MBA', label: 'MBA (General Management)' },
+        { value: 'MBA-FIN', label: 'MBA (Finance)' },
+        { value: 'MBA-MKT', label: 'MBA (Marketing)' },
+        { value: 'MBA-HR', label: 'MBA (Human Resources)' },
+        { value: 'MBA-BA', label: 'MBA (Business Analytics)' }
+      ]
+    };
+
+    function getAllUniqueDepartments() {
+      const seen = new Set();
+      const all = [];
+      Object.values(INST_DEPARTMENTS).forEach(list => {
+        list.forEach(d => {
+          if (!seen.has(d.value)) {
+            seen.add(d.value);
+            all.push(d);
+          }
+        });
+      });
+      return all;
+    }
+
+    function updateRegDepartments() {
+      const inst = document.getElementById('regInst').value;
+      const depts = INST_DEPARTMENTS[inst] || getAllUniqueDepartments();
+      const sel = document.getElementById('regDept');
+      sel.innerHTML = depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
+    }
+
+    function updateFilterDepartments() {
+      const inst = document.getElementById('instFilter').value;
+      const sel = document.getElementById('deptFilter');
+      const prev = sel.value;
+      const depts = inst ? (INST_DEPARTMENTS[inst] || []) : getAllUniqueDepartments();
+      const topLabel = inst ? `All ${inst} Departments` : 'All Departments';
+      sel.innerHTML = `<option value="">${topLabel}</option>` +
+        depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
+      if (depts.some(d => d.value === prev)) {
+        sel.value = prev;
+      } else {
+        sel.value = '';
+      }
+    }
+
+    function onInstFilterChange() {
+      updateFilterDepartments();
+      renderDirectory();
+    }
+
     let selectedProvider = 'Gmail';
     let currentUser = null;
     let members = [];
@@ -981,9 +1158,12 @@ HTML_APP = """<!DOCTYPE html>
     let chatMode = '1to1';
     let map = null;
     let markersLayer = null;
+    let deleteTarget = null;
+    let lastCitiesKey = '';
 
-    // Pending delete action target
-    let deleteTarget = null; // { kind: 'private_msg'|'group_msg'|'private_clear'|'group_clear', id: number|null, canEveryone: boolean }
+    // OTP Countdown state
+    let otpTimerInterval = null;
+    let otpSecondsLeft = 0;
 
     function switchAuthMode(mode) {
       const isSignIn = mode === 'signin';
@@ -1007,6 +1187,96 @@ HTML_APP = """<!DOCTYPE html>
 
       document.getElementById('loginId').placeholder = placeholder;
       document.getElementById('regId').placeholder = placeholder;
+
+      const otpSection = document.getElementById('gmailOtpSection');
+      const otpInput = document.getElementById('regOtpInput');
+      if (provider === 'Gmail') {
+        otpSection.classList.remove('hidden');
+        otpInput.required = true;
+      } else {
+        otpSection.classList.add('hidden');
+        otpInput.required = false;
+        resetOtpState();
+      }
+    }
+
+    function resetOtpState() {
+      if (otpTimerInterval) {
+        clearInterval(otpTimerInterval);
+        otpTimerInterval = null;
+      }
+      otpSecondsLeft = 0;
+      document.getElementById('otpVerifyBox').classList.add('hidden');
+      const btn = document.getElementById('sendOtpBtn');
+      btn.disabled = false;
+      btn.textContent = 'Send 6-Digit OTP to Gmail →';
+    }
+
+    function startOtpCountdown(seconds) {
+      if (otpTimerInterval) clearInterval(otpTimerInterval);
+      otpSecondsLeft = seconds;
+      const pill = document.getElementById('otpCountdownPill');
+      const btn = document.getElementById('sendOtpBtn');
+      pill.classList.remove('expired');
+      pill.textContent = `${otpSecondsLeft}s left`;
+      btn.disabled = true;
+      btn.textContent = `OTP Active (${otpSecondsLeft}s)...`;
+
+      otpTimerInterval = setInterval(() => {
+        otpSecondsLeft -= 1;
+        if (otpSecondsLeft > 0) {
+          pill.textContent = `${otpSecondsLeft}s left`;
+          btn.textContent = `OTP Active (${otpSecondsLeft}s)...`;
+        } else {
+          clearInterval(otpTimerInterval);
+          otpTimerInterval = null;
+          pill.textContent = 'Expired (0s)';
+          pill.classList.add('expired');
+          btn.disabled = false;
+          btn.textContent = 'Resend 6-Digit OTP →';
+        }
+      }, 1000);
+    }
+
+    async function requestGmailOtp() {
+      const err = document.getElementById('registerError');
+      err.style.display = 'none';
+      const email = document.getElementById('regId').value.trim();
+      if (!email) {
+        err.textContent = 'Please enter your Gmail address first.';
+        err.style.display = 'block';
+        return;
+      }
+
+      const btn = document.getElementById('sendOtpBtn');
+      btn.disabled = true;
+      btn.textContent = 'Sending OTP...';
+
+      const res = await fetch('/api/auth/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        err.textContent = data.detail || 'Could not send OTP.';
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Send 6-Digit OTP to Gmail →';
+        return;
+      }
+
+      document.getElementById('otpVerifyBox').classList.remove('hidden');
+      const msgBox = document.getElementById('otpDeliveryMsg');
+      if (data.email_sent) {
+        msgBox.textContent = `✓ 6-digit OTP sent to ${data.email}. Type it below within 30 seconds!`;
+      } else {
+        msgBox.textContent = `✓ Your 30s Verification OTP is: ${data.demo_otp} (Enter within 30s)`;
+      }
+      document.getElementById('regOtpInput').value = '';
+      document.getElementById('regOtpInput').focus();
+      startOtpCountdown(data.expires_in || 30);
     }
 
     async function handleLogin(e) {
@@ -1041,12 +1311,20 @@ HTML_APP = """<!DOCTYPE html>
       const err = document.getElementById('registerError');
       err.style.display = 'none';
 
+      const otpVal = selectedProvider === 'Gmail' ? document.getElementById('regOtpInput').value.trim() : null;
+      if (selectedProvider === 'Gmail' && (!otpVal || otpVal.length !== 6)) {
+        err.textContent = 'Click "Send 6-Digit OTP to Gmail" and enter the 6-digit OTP within 30 seconds.';
+        err.style.display = 'block';
+        return;
+      }
+
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           auth_provider: selectedProvider,
           auth_identifier: document.getElementById('regId').value,
+          otp: otpVal,
           password: document.getElementById('regPassword').value,
           name: document.getElementById('regName').value,
           institution: document.getElementById('regInst').value,
@@ -1066,6 +1344,7 @@ HTML_APP = """<!DOCTYPE html>
         return;
       }
 
+      resetOtpState();
       currentUser = await res.json();
       localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
       enterApp();
@@ -1359,7 +1638,6 @@ HTML_APP = """<!DOCTYPE html>
       list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No pending requests or group invites yet. Go to <strong>Directory</strong> and click <strong>Connect →</strong> on any member!</div>`;
     }
 
-    // Open Delete Modal for individual message or clear chat
     function openMsgDeleteDialog(kind, msgId, isSenderOrAdmin) {
       deleteTarget = { kind, id: msgId, canEveryone: isSenderOrAdmin };
       document.getElementById('deleteDialogTitle').textContent = 'Delete Message?';
@@ -1715,6 +1993,10 @@ HTML_APP = """<!DOCTYPE html>
     async function loadCityOptions() {
       const cityRes = await fetch('/api/cities');
       const allCities = await cityRes.json();
+      const newKey = JSON.stringify(allCities);
+      if (newKey === lastCitiesKey) return;
+      lastCitiesKey = newKey;
+
       const citySelect = document.getElementById('cityFilter');
       const currentCity = citySelect.value;
       citySelect.innerHTML = `<option value="">All Global Cities (${allCities.length} Hubs)</option>` +
@@ -1817,6 +2099,8 @@ HTML_APP = """<!DOCTYPE html>
       await refreshAll();
     }
 
+    updateRegDepartments();
+    updateFilterDepartments();
     loadCityOptions();
     const savedSession = localStorage.getItem('msgi_logged_user');
     if (savedSession) {
@@ -1852,16 +2136,78 @@ def list_cities():
     rows = cur.fetchall()
     cur.close()
     conn.close()
-    return sorted(set(preset + [r["city"] for r in rows]))
+
+    by_base = {}
+    for city in preset + [r["city"].strip() for r in rows if r["city"]]:
+        base = city.split(",")[0].strip().lower()
+        if base not in by_base or ("," in city and "," not in by_base[base]):
+            by_base[base] = city
+    return sorted(by_base.values())
+
+
+@app.post("/api/auth/send-otp")
+def send_gmail_otp(payload: OtpRequestPayload):
+    verified_email = normalize_auth_id("Gmail", payload.email)
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (verified_email,))
+    existing = cur.fetchone()
+    cur.close()
+    conn.close()
+    if existing:
+        raise HTTPException(
+            status_code=400,
+            detail="Account already exists! Switch to 'I Already Have an Account' to Sign In."
+        )
+
+    otp_code = f"{random.randint(100000, 999999)}"
+    OTP_STORE[verified_email] = {
+        "otp": otp_code,
+        "expires_at": time.time() + OTP_TTL_SECONDS
+    }
+
+    email_sent = send_gmail_otp_email(verified_email, otp_code)
+    resp = {
+        "email": verified_email,
+        "expires_in": OTP_TTL_SECONDS,
+        "email_sent": email_sent
+    }
+    if not email_sent:
+        resp["demo_otp"] = otp_code
+    return resp
 
 
 @app.post("/api/auth/register")
 def register_user(payload: RegisterPayload):
-    if not payload.name.strip() or not payload.city.strip() or len(payload.password.strip()) < 4:
-        raise HTTPException(status_code=400, detail="Name, City, and a 4+ character Password are required.")
+    if not payload.name.strip() or not payload.city.strip():
+        raise HTTPException(status_code=400, detail="Full Name and City are required.")
 
+    clean_pw = validate_six_char_password(payload.password)
     verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
-    pw_hash = hash_password(payload.password)
+
+    # Verify 30-second OTP for Gmail registrations
+    if payload.auth_provider == "Gmail":
+        record = OTP_STORE.get(verified_id)
+        if not record:
+            raise HTTPException(
+                status_code=400,
+                detail="Please click 'Send 6-Digit OTP to Gmail' first."
+            )
+        if time.time() > record["expires_at"]:
+            OTP_STORE.pop(verified_id, None)
+            raise HTTPException(
+                status_code=400,
+                detail="OTP expired (30s limit). Click 'Resend 6-Digit OTP' to get a new code."
+            )
+        if not payload.otp or payload.otp.strip() != record["otp"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Incorrect 6-digit OTP. Check the code and try again."
+            )
+        OTP_STORE.pop(verified_id, None)
+
+    pw_hash = hash_password(clean_pw)
     lat, lng = resolve_coords(payload.city)
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
 
@@ -1903,8 +2249,9 @@ def register_user(payload: RegisterPayload):
 
 @app.post("/api/auth/login")
 def login_user(payload: LoginPayload):
+    clean_pw = validate_six_char_password(payload.password)
     verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
-    pw_hash = hash_password(payload.password)
+    pw_hash = hash_password(clean_pw)
 
     conn = get_db()
     cur = conn.cursor()
@@ -1919,7 +2266,7 @@ def login_user(payload: LoginPayload):
     if not row:
         raise HTTPException(status_code=404, detail="No account found with this ID. Click 'Create New Account' first.")
     if row["password_hash"] != pw_hash:
-        raise HTTPException(status_code=401, detail="Incorrect password. Please try again.")
+        raise HTTPException(status_code=401, detail="Incorrect 6-character password. Please try again.")
 
     return sanitize_member(row)
 

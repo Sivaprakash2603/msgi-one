@@ -8,8 +8,6 @@ import re
 import hashlib
 import random
 import time
-import smtplib
-from email.message import EmailMessage
 from datetime import datetime
 from typing import Optional, List
 from fastapi import FastAPI, HTTPException
@@ -27,15 +25,14 @@ app.add_middleware(
 )
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
-SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
-SMTP_USER = os.environ.get("SMTP_USER", "")
-SMTP_PASS = os.environ.get("SMTP_PASS", "")
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
+SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "")
+SENDER_NAME = os.environ.get("SENDER_NAME", "MSGI One")
 
 # In-memory OTP stores: { email: {"otp": "123456", "expires_at": float} }
 OTP_STORE = {}
 RESET_OTP_STORE = {}
-OTP_TTL_SECONDS = 30
+OTP_TTL_SECONDS = 60
 
 CITY_COORDS = {
     # India - Tamil Nadu & South India (25)
@@ -204,22 +201,31 @@ def normalize_auth_id(auth_provider: str, auth_identifier: str) -> str:
 
 
 def send_gmail_otp_email(recipient_email: str, otp_code: str, purpose: str = "Verification") -> bool:
-    if not SMTP_USER or not SMTP_PASS:
+    if not BREVO_API_KEY or not SENDER_EMAIL:
         return False
     try:
-        msg = EmailMessage()
-        msg["Subject"] = f"MSGI One {purpose} OTP: {otp_code} (Valid for 30s)"
-        msg["From"] = SMTP_USER
-        msg["To"] = recipient_email
-        msg.set_content(
-            f"Your MSGI One {purpose.lower()} code is: {otp_code}\n\n"
-            f"Enter this 6-digit OTP in the app within 30 seconds."
+        payload = json.dumps({
+            "sender": {"name": SENDER_NAME, "email": SENDER_EMAIL},
+            "to": [{"email": recipient_email}],
+            "subject": f"MSGI One {purpose} OTP: {otp_code} (Valid for 60s)",
+            "textContent": (
+                f"Your MSGI One {purpose.lower()} code is: {otp_code}\n\n"
+                f"Enter this 6-digit OTP in the app within 60 seconds."
+            )
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            "https://api.brevo.com/v3/smtp/email",
+            data=payload,
+            headers={
+                "accept": "application/json",
+                "api-key": BREVO_API_KEY,
+                "content-type": "application/json",
+            },
+            method="POST",
         )
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=8) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASS)
-            server.send_message(msg)
-        return True
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
     except Exception:
         return False
 
@@ -761,7 +767,6 @@ HTML_APP = """<!DOCTYPE html>
     .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
 
-    /* Profile Photo Upload & Detail Styles */
     .photo-picker-box {
       display: flex; align-items: center; gap: 12px;
       background: #f8fafc; border: 1.5px dashed #cbd5e1;
@@ -922,10 +927,10 @@ HTML_APP = """<!DOCTYPE html>
         <div id="forgotOtpVerifyBox" class="otp-box hidden">
           <div class="otp-header-row">
             <span>Enter 6-Digit Reset OTP</span>
-            <span id="forgotOtpCountdownPill" class="otp-timer-pill">30s left</span>
+            <span id="forgotOtpCountdownPill" class="otp-timer-pill">60s left</span>
           </div>
           <div id="forgotOtpDeliveryMsg" class="otp-hint-banner"></div>
-          <input id="forgotOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP within 30s" required />
+          <input id="forgotOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP from Gmail within 60s" required />
           <input id="forgotNewPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create New Password (6 digits or 6-letter word)" required />
           <div class="pw-helper">New Password: any 6-digit number or 6-letter word</div>
         </div>
@@ -956,10 +961,10 @@ HTML_APP = """<!DOCTYPE html>
           <div id="otpVerifyBox" class="otp-box hidden">
             <div class="otp-header-row">
               <span>Enter 6-Digit Gmail OTP</span>
-              <span id="otpCountdownPill" class="otp-timer-pill">30s left</span>
+              <span id="otpCountdownPill" class="otp-timer-pill">60s left</span>
             </div>
             <div id="otpDeliveryMsg" class="otp-hint-banner"></div>
-            <input id="regOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP within 30s" />
+            <input id="regOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP from Gmail within 60s" />
           </div>
         </div>
 
@@ -1173,7 +1178,7 @@ HTML_APP = """<!DOCTYPE html>
     </nav>
   </div>
 
-  <!-- MY PROFILE VIEW & EDIT MODAL (Red Circle Button) -->
+  <!-- MY PROFILE VIEW & EDIT MODAL -->
   <div class="modal-backdrop" id="myProfileModal">
     <div class="modal">
       <h2>My MSGI One Profile</h2>
@@ -1228,7 +1233,7 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- MEMBER FULL PROFILE MODAL (Tap any Member Photo or Name) -->
+  <!-- MEMBER FULL PROFILE MODAL -->
   <div class="modal-backdrop" id="memberDetailModal">
     <div class="modal">
       <div id="memberDetailContent"></div>
@@ -1493,7 +1498,7 @@ HTML_APP = """<!DOCTYPE html>
     let regPhotoDataUrl = '';
     let editPhotoDataUrl = '';
 
-    // OTP Countdown state
+    // 60-Second OTP Countdown state
     let otpTimerInterval = null;
     let otpSecondsLeft = 0;
     let forgotOtpTimerInterval = null;
@@ -1717,7 +1722,7 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('signInForm').classList.add('hidden');
       document.getElementById('registerForm').classList.add('hidden');
       document.getElementById('forgotPasswordForm').classList.remove('hidden');
-      document.getElementById('authSubtitle').textContent = 'Verify your Gmail within 30 seconds to reset your password';
+      document.getElementById('authSubtitle').textContent = 'Check your Gmail inbox and enter the OTP within 60 seconds';
       const typedLogin = document.getElementById('loginId').value.trim();
       if (typedLogin.includes('@')) {
         document.getElementById('forgotEmailInput').value = typedLogin;
@@ -1787,13 +1792,13 @@ HTML_APP = """<!DOCTYPE html>
       pill.classList.remove('expired');
       pill.textContent = `${otpSecondsLeft}s left`;
       btn.disabled = true;
-      btn.textContent = `OTP Active (${otpSecondsLeft}s)...`;
+      btn.textContent = `OTP Sent (${otpSecondsLeft}s)...`;
 
       otpTimerInterval = setInterval(() => {
         otpSecondsLeft -= 1;
         if (otpSecondsLeft > 0) {
           pill.textContent = `${otpSecondsLeft}s left`;
-          btn.textContent = `OTP Active (${otpSecondsLeft}s)...`;
+          btn.textContent = `OTP Sent (${otpSecondsLeft}s)...`;
         } else {
           clearInterval(otpTimerInterval);
           otpTimerInterval = null;
@@ -1826,13 +1831,13 @@ HTML_APP = """<!DOCTYPE html>
       pill.classList.remove('expired');
       pill.textContent = `${forgotOtpSecondsLeft}s left`;
       btn.disabled = true;
-      btn.textContent = `Reset OTP Active (${forgotOtpSecondsLeft}s)...`;
+      btn.textContent = `Reset OTP Sent (${forgotOtpSecondsLeft}s)...`;
 
       forgotOtpTimerInterval = setInterval(() => {
         forgotOtpSecondsLeft -= 1;
         if (forgotOtpSecondsLeft > 0) {
           pill.textContent = `${forgotOtpSecondsLeft}s left`;
-          btn.textContent = `Reset OTP Active (${forgotOtpSecondsLeft}s)...`;
+          btn.textContent = `Reset OTP Sent (${forgotOtpSecondsLeft}s)...`;
         } else {
           clearInterval(forgotOtpTimerInterval);
           forgotOtpTimerInterval = null;
@@ -1856,7 +1861,7 @@ HTML_APP = """<!DOCTYPE html>
 
       const btn = document.getElementById('sendForgotOtpBtn');
       btn.disabled = true;
-      btn.textContent = 'Sending Reset OTP...';
+      btn.textContent = 'Sending Reset OTP to Gmail...';
 
       const res = await fetch('/api/auth/forgot-password/send-otp', {
         method: 'POST',
@@ -1876,14 +1881,10 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('forgotOtpVerifyBox').classList.remove('hidden');
       document.getElementById('resetSubmitBtn').classList.remove('hidden');
       const msgBox = document.getElementById('forgotOtpDeliveryMsg');
-      if (data.email_sent) {
-        msgBox.textContent = `✓ 6-digit reset OTP sent to ${data.email}. Enter it within 30 seconds!`;
-      } else {
-        msgBox.textContent = `✓ Your 30s Reset OTP is: ${data.demo_otp} (Enter within 30s)`;
-      }
+      msgBox.textContent = `✓ 6-digit OTP sent to ${data.email}. Check your Gmail inbox and type it below within 60 seconds!`;
       document.getElementById('forgotOtpInput').value = '';
       document.getElementById('forgotOtpInput').focus();
-      startForgotOtpCountdown(data.expires_in || 30);
+      startForgotOtpCountdown(data.expires_in || 60);
     }
 
     async function handleForgotPasswordReset(e) {
@@ -1896,7 +1897,7 @@ HTML_APP = """<!DOCTYPE html>
       const new_password = document.getElementById('forgotNewPassword').value;
 
       if (!otp || otp.length !== 6) {
-        err.textContent = 'Enter the 6-digit OTP sent to your Gmail within 30 seconds.';
+        err.textContent = 'Enter the 6-digit OTP sent to your Gmail within 60 seconds.';
         err.style.display = 'block';
         return;
       }
@@ -1933,7 +1934,7 @@ HTML_APP = """<!DOCTYPE html>
 
       const btn = document.getElementById('sendOtpBtn');
       btn.disabled = true;
-      btn.textContent = 'Sending OTP...';
+      btn.textContent = 'Sending OTP to Gmail...';
 
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
@@ -1952,14 +1953,10 @@ HTML_APP = """<!DOCTYPE html>
 
       document.getElementById('otpVerifyBox').classList.remove('hidden');
       const msgBox = document.getElementById('otpDeliveryMsg');
-      if (data.email_sent) {
-        msgBox.textContent = `✓ 6-digit OTP sent to ${data.email}. Type it below within 30 seconds!`;
-      } else {
-        msgBox.textContent = `✓ Your 30s Verification OTP is: ${data.demo_otp} (Enter within 30s)`;
-      }
+      msgBox.textContent = `✓ 6-digit OTP sent to ${data.email}. Check your Gmail inbox and type it below within 60 seconds!`;
       document.getElementById('regOtpInput').value = '';
       document.getElementById('regOtpInput').focus();
-      startOtpCountdown(data.expires_in || 30);
+      startOtpCountdown(data.expires_in || 60);
     }
 
     async function handleLogin(e) {
@@ -1996,7 +1993,7 @@ HTML_APP = """<!DOCTYPE html>
 
       const otpVal = selectedProvider === 'Gmail' ? document.getElementById('regOtpInput').value.trim() : null;
       if (selectedProvider === 'Gmail' && (!otpVal || otpVal.length !== 6)) {
-        err.textContent = 'Click "Send 6-Digit OTP to Gmail" and enter the 6-digit OTP within 30 seconds.';
+        err.textContent = 'Click "Send 6-Digit OTP to Gmail" and enter the 6-digit code from your Gmail within 60 seconds.';
         err.style.display = 'block';
         return;
       }
@@ -2874,14 +2871,17 @@ def send_gmail_otp(payload: OtpRequestPayload):
     }
 
     email_sent = send_gmail_otp_email(verified_email, otp_code, "Verification")
-    resp = {
+    if not email_sent:
+        OTP_STORE.pop(verified_email, None)
+        raise HTTPException(
+            status_code=500,
+            detail="Could not send OTP to Gmail. Verify BREVO_API_KEY and SENDER_EMAIL in Render."
+        )
+    return {
         "email": verified_email,
         "expires_in": OTP_TTL_SECONDS,
-        "email_sent": email_sent
+        "email_sent": True
     }
-    if not email_sent:
-        resp["demo_otp"] = otp_code
-    return resp
 
 
 @app.post("/api/auth/forgot-password/send-otp")
@@ -2910,14 +2910,17 @@ def send_forgot_password_otp(payload: OtpRequestPayload):
     }
 
     email_sent = send_gmail_otp_email(verified_email, otp_code, "Password Reset")
-    resp = {
+    if not email_sent:
+        RESET_OTP_STORE.pop(verified_email, None)
+        raise HTTPException(
+            status_code=500,
+            detail="Could not send reset OTP to Gmail. Verify BREVO_API_KEY and SENDER_EMAIL in Render."
+        )
+    return {
         "email": verified_email,
         "expires_in": OTP_TTL_SECONDS,
-        "email_sent": email_sent
+        "email_sent": True
     }
-    if not email_sent:
-        resp["demo_otp"] = otp_code
-    return resp
 
 
 @app.post("/api/auth/forgot-password/reset")
@@ -2935,12 +2938,12 @@ def reset_password_with_otp(payload: ResetPasswordPayload):
         RESET_OTP_STORE.pop(verified_email, None)
         raise HTTPException(
             status_code=400,
-            detail="Reset OTP expired (30s limit). Click 'Resend 6-Digit Reset OTP' to get a new code."
+            detail="Reset OTP expired (60s limit). Click 'Resend 6-Digit Reset OTP' to get a new code."
         )
     if not payload.otp or payload.otp.strip() != record["otp"]:
         raise HTTPException(
             status_code=400,
-            detail="Incorrect 6-digit OTP. Check the code and try again."
+            detail="Incorrect 6-digit OTP. Check your Gmail and try again."
         )
     RESET_OTP_STORE.pop(verified_email, None)
 
@@ -2980,12 +2983,12 @@ def register_user(payload: RegisterPayload):
             OTP_STORE.pop(verified_id, None)
             raise HTTPException(
                 status_code=400,
-                detail="OTP expired (30s limit). Click 'Resend 6-Digit OTP' to get a new code."
+                detail="OTP expired (60s limit). Click 'Resend 6-Digit OTP' to get a new code."
             )
         if not payload.otp or payload.otp.strip() != record["otp"]:
             raise HTTPException(
                 status_code=400,
-                detail="Incorrect 6-digit OTP. Check the code and try again."
+                detail="Incorrect 6-digit OTP. Check your Gmail and try again."
             )
         OTP_STORE.pop(verified_id, None)
 

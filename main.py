@@ -238,7 +238,7 @@ def init_db():
             lng DOUBLE PRECISION NOT NULL,
             auth_provider TEXT NOT NULL,
             auth_identifier TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
             photo_url TEXT DEFAULT '',
             bio TEXT DEFAULT '',
             skills TEXT DEFAULT '',
@@ -250,23 +250,6 @@ def init_db():
     cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT ''")
     cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS skills TEXT DEFAULT ''")
     cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS social_link TEXT DEFAULT ''")
-
-    # Enforce strictly one unique password per person in the database
-    cur.execute("""
-        DO $$
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_indexes
-                WHERE tablename = 'members' AND indexname = 'members_password_hash_unique_idx'
-            ) THEN
-                BEGIN
-                    CREATE UNIQUE INDEX members_password_hash_unique_idx ON members (password_hash);
-                EXCEPTION WHEN unique_violation THEN
-                    NULL;
-                END;
-            END IF;
-        END $$;
-    """)
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS connections (
@@ -398,7 +381,7 @@ class LoginPayload(BaseModel):
     password: str
 
 
-class ForgotPasswordResetPayload(BaseModel):
+class ForgotPasswordPayload(BaseModel):
     auth_provider: str
     auth_identifier: str
     name: str
@@ -570,37 +553,38 @@ HTML_APP = """<!DOCTYPE html>
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
     .btn-primary { width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--gold); color: var(--navy); font-weight: 800; font-size: 14px; cursor: pointer; margin-top: 4px; }
     .error-msg { color: #dc2626; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
-    .success-msg { color: #166534; background: #dcfce7; border: 1px solid #86efac; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
 
-    .pw-helper-row {
+    .forgot-link-row {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-top: -4px;
-      padding: 0 2px;
+      justify-content: flex-end;
+      margin-top: -2px;
+    }
+    .forgot-link-btn {
+      background: none;
+      border: none;
+      color: #1d4ed8;
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      padding: 2px 4px;
+      text-decoration: underline;
+    }
+    .back-link-btn {
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: var(--navy);
+      font-size: 12.5px;
+      font-weight: 800;
+      padding: 9px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-align: center;
     }
     .pw-helper {
       font-size: 11px;
       color: var(--muted);
-    }
-    .forgot-link {
-      background: none;
-      border: none;
-      color: var(--gold-dark);
-      font-size: 11.5px;
-      font-weight: 800;
-      cursor: pointer;
-      white-space: nowrap;
-      text-decoration: underline;
-    }
-    .forgot-banner {
-      background: #f8fafc;
-      border: 1px solid #dbe4f0;
-      border-radius: 11px;
-      padding: 10px 12px;
-      font-size: 12px;
-      color: var(--navy);
+      margin-top: -5px;
+      padding-left: 2px;
     }
 
     .app-shell { padding-bottom: 84px; }
@@ -703,6 +687,7 @@ HTML_APP = """<!DOCTYPE html>
     .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
 
+    /* Profile Photo Upload & Detail Styles */
     .photo-picker-box {
       display: flex; align-items: center; gap: 12px;
       background: #f8fafc; border: 1.5px dashed #cbd5e1;
@@ -817,7 +802,7 @@ HTML_APP = """<!DOCTYPE html>
           </svg>
         </div>
         <h1>Welcome to MSGI One</h1>
-        <p id="authSubtitle">Sign in or create your MSEC • MSSM • MCW • IIET account</p>
+        <p id="authSubtitle">Sign in or create your verified MSEC • MSSM • MCW • IIET account</p>
       </div>
 
       <div class="auth-tabs" id="authTabsBar">
@@ -843,35 +828,33 @@ HTML_APP = """<!DOCTYPE html>
       <!-- SIGN IN VIEW -->
       <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
         <input id="loginId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Your unique 6-character password" required />
-        <div class="pw-helper-row">
-          <span class="pw-helper">6-digit number or 6-letter word</span>
-          <button type="button" class="forgot-link" onclick="switchAuthMode('forgot')">Forgot Password?</button>
+        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="6-digit number or 6-letter word password" required />
+        <div class="pw-helper">Password: 6-digit number (e.g., 482910) or 6-letter word (e.g., arjun1)</div>
+        <div class="forgot-link-row">
+          <button type="button" class="forgot-link-btn" onclick="openForgotPasswordPage()">Forgot Password?</button>
         </div>
         <div class="error-msg" id="loginError"></div>
-        <div class="success-msg" id="loginSuccess"></div>
         <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
       </form>
 
-      <!-- FORGOT PASSWORD VIEW -->
-      <form class="form-grid hidden" id="forgotForm" onsubmit="handleForgotPassword(event)">
-        <div class="forgot-banner">
-          <strong>Reset Your 6-Character Password</strong><br/>
-          Verify your registered ID, Full Name, and Institution to set a new unique 6-character password.
+      <!-- FORGOT PASSWORD PAGE VIEW -->
+      <form class="form-grid hidden" id="forgotPasswordForm" onsubmit="handleForgotPasswordReset(event)">
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:10px 12px;border-radius:11px;font-size:12.5px;font-weight:700;">
+          Reset Your Password
         </div>
-        <input id="forgotId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="forgotName" placeholder="Registered Full Name (e.g., Arjun Kumar)" required />
-        <select id="forgotInst">
+        <input id="forgotIdInput" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
+        <input id="forgotNameInput" placeholder="Registered Full Name (e.g., Arjun Kumar)" required />
+        <select id="forgotInstInput">
           <option value="MSEC">MSEC</option>
           <option value="MSSM">MSSM</option>
           <option value="MCW">MCW</option>
           <option value="IIET">IIET</option>
         </select>
-        <input id="forgotNewPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="New Unique Password (6 digits or 6 letters)" required />
-        <div class="pw-helper">Must be a unique 6-character password not used by anyone else</div>
+        <input id="forgotNewPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create New Password (6 digits or 6-letter word)" required />
+        <div class="pw-helper">New Password: any 6-digit number or 6-letter word</div>
         <div class="error-msg" id="forgotError"></div>
-        <button type="submit" class="btn-primary">Reset Password & Sign In →</button>
-        <button type="button" class="btn-cancel" style="width:100%;" onclick="switchAuthMode('signin')">← Back to Sign In</button>
+        <button type="submit" class="btn-primary">Update Password & Sign In →</button>
+        <button type="button" class="back-link-btn" onclick="closeForgotPasswordPage()">← Back to Sign In</button>
       </form>
 
       <!-- REGISTER VIEW -->
@@ -889,8 +872,8 @@ HTML_APP = """<!DOCTYPE html>
 
         <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
 
-        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Your Unique Password (6 digits or 6 letters)" required />
-        <div class="pw-helper">One unique 6-character password for your account (e.g., 920415 or msec30)</div>
+        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Password (6 digits or 6-letter word)" required />
+        <div class="pw-helper">Choose any 6-digit number (e.g., 920415) or 6-letter word (e.g., msec30)</div>
 
         <input id="regName" placeholder="Full Name (e.g., Arjun Kumar)" required />
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -1621,24 +1604,38 @@ HTML_APP = """<!DOCTYPE html>
     }
 
     function switchAuthMode(mode) {
+      closeForgotPasswordPage(false);
       const isSignIn = mode === 'signin';
-      const isRegister = mode === 'register';
-      const isForgot = mode === 'forgot';
-
       document.getElementById('tabBtnSignIn').classList.toggle('active', isSignIn);
-      document.getElementById('tabBtnRegister').classList.toggle('active', isRegister);
+      document.getElementById('tabBtnRegister').classList.toggle('active', !isSignIn);
       document.getElementById('signInForm').classList.toggle('hidden', !isSignIn);
-      document.getElementById('registerForm').classList.toggle('hidden', !isRegister);
-      document.getElementById('forgotForm').classList.toggle('hidden', !isForgot);
-
+      document.getElementById('registerForm').classList.toggle('hidden', isSignIn);
       document.getElementById('loginError').style.display = 'none';
-      document.getElementById('loginSuccess').style.display = 'none';
       document.getElementById('registerError').style.display = 'none';
-      document.getElementById('forgotError').style.display = 'none';
+    }
 
-      if (isForgot) {
-        const typedId = document.getElementById('loginId').value.trim();
-        if (typedId) document.getElementById('forgotId').value = typedId;
+    function openForgotPasswordPage() {
+      document.getElementById('authTabsBar').classList.add('hidden');
+      document.getElementById('signInForm').classList.add('hidden');
+      document.getElementById('registerForm').classList.add('hidden');
+      document.getElementById('forgotPasswordForm').classList.remove('hidden');
+      document.getElementById('authSubtitle').textContent = 'Verify your registered details to reset your password';
+      const typedLogin = document.getElementById('loginId').value.trim();
+      if (typedLogin) {
+        document.getElementById('forgotIdInput').value = typedLogin;
+      }
+      document.getElementById('forgotError').style.display = 'none';
+    }
+
+    function closeForgotPasswordPage(restoreSignIn = true) {
+      document.getElementById('forgotPasswordForm').classList.add('hidden');
+      document.getElementById('authTabsBar').classList.remove('hidden');
+      document.getElementById('authSubtitle').textContent = 'Sign in or create your verified MSEC • MSSM • MCW • IIET account';
+      if (restoreSignIn) {
+        document.getElementById('tabBtnSignIn').classList.add('active');
+        document.getElementById('tabBtnRegister').classList.remove('active');
+        document.getElementById('signInForm').classList.remove('hidden');
+        document.getElementById('registerForm').classList.add('hidden');
       }
     }
 
@@ -1654,7 +1651,38 @@ HTML_APP = """<!DOCTYPE html>
 
       document.getElementById('loginId').placeholder = placeholder;
       document.getElementById('regId').placeholder = placeholder;
-      document.getElementById('forgotId').placeholder = placeholder;
+      document.getElementById('forgotIdInput').placeholder = placeholder;
+    }
+
+    async function handleForgotPasswordReset(e) {
+      e.preventDefault();
+      const err = document.getElementById('forgotError');
+      err.style.display = 'none';
+
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auth_provider: selectedProvider,
+          auth_identifier: document.getElementById('forgotIdInput').value,
+          name: document.getElementById('forgotNameInput').value,
+          institution: document.getElementById('forgotInstInput').value,
+          new_password: document.getElementById('forgotNewPassword').value
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        err.textContent = data.detail || 'Could not reset password.';
+        err.style.display = 'block';
+        return;
+      }
+
+      e.target.reset();
+      closeForgotPasswordPage(true);
+      currentUser = data;
+      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
+      enterApp();
     }
 
     async function handleLogin(e) {
@@ -1681,36 +1709,6 @@ HTML_APP = """<!DOCTYPE html>
 
       currentUser = await res.json();
       localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
-      enterApp();
-    }
-
-    async function handleForgotPassword(e) {
-      e.preventDefault();
-      const err = document.getElementById('forgotError');
-      err.style.display = 'none';
-
-      const res = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          auth_provider: selectedProvider,
-          auth_identifier: document.getElementById('forgotId').value,
-          name: document.getElementById('forgotName').value,
-          institution: document.getElementById('forgotInst').value,
-          new_password: document.getElementById('forgotNewPassword').value
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        err.textContent = data.detail || 'Could not reset password.';
-        err.style.display = 'block';
-        return;
-      }
-
-      currentUser = data;
-      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
-      e.target.reset();
       enterApp();
     }
 
@@ -2568,6 +2566,49 @@ def list_cities():
     return sorted(by_base.values())
 
 
+@app.post("/api/auth/forgot-password")
+def reset_password_direct(payload: ForgotPasswordPayload):
+    verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
+    clean_pw = validate_six_char_password(payload.new_password)
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT * FROM members WHERE auth_provider = %s AND auth_identifier = %s",
+        (payload.auth_provider.strip(), verified_id)
+    )
+    row = cur.fetchone()
+    if not row:
+        cur.close()
+        conn.close()
+        raise HTTPException(
+            status_code=404,
+            detail="No account found with this ID. Click 'Create New Account' first."
+        )
+
+    if (
+        row["name"].strip().lower() != payload.name.strip().lower()
+        or row["institution"].strip().upper() != payload.institution.strip().upper()
+    ):
+        cur.close()
+        conn.close()
+        raise HTTPException(
+            status_code=401,
+            detail="Full Name or Institution does not match this account."
+        )
+
+    new_hash = hash_password(clean_pw)
+    cur.execute(
+        "UPDATE members SET password_hash = %s WHERE id = %s RETURNING *",
+        (new_hash, row["id"])
+    )
+    updated = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return sanitize_member(updated)
+
+
 @app.post("/api/auth/register")
 def register_user(payload: RegisterPayload):
     if not payload.name.strip() or not payload.city.strip():
@@ -2581,7 +2622,6 @@ def register_user(payload: RegisterPayload):
 
     conn = get_db()
     cur = conn.cursor()
-
     cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (verified_id,))
     existing = cur.fetchone()
     if existing:
@@ -2592,49 +2632,29 @@ def register_user(payload: RegisterPayload):
             detail="Account already exists! Switch to 'I Already Have an Account' to Sign In."
         )
 
-    cur.execute("SELECT id FROM members WHERE password_hash = %s", (pw_hash,))
-    existing_pw = cur.fetchone()
-    if existing_pw:
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="This password is already taken by another member. Please create a unique 6-character password."
-        )
-
-    try:
-        cur.execute("""
-            INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, photo_url, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING *
-        """, (
-            payload.name.strip(),
-            payload.institution.strip(),
-            payload.department.strip(),
-            payload.batch.strip(),
-            payload.member_type.strip(),
-            payload.role_org.strip(),
-            payload.city.strip(),
-            1 if payload.mentor_available else 0,
-            lat,
-            lng,
-            payload.auth_provider.strip(),
-            verified_id,
-            pw_hash,
-            (payload.photo_url or "").strip(),
-            now,
-        ))
-        row = cur.fetchone()
-        conn.commit()
-    except psycopg2.IntegrityError:
-        conn.rollback()
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="Account or password already exists. Please use a unique ID and unique 6-character password."
-        )
-
+    cur.execute("""
+        INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, photo_url, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING *
+    """, (
+        payload.name.strip(),
+        payload.institution.strip(),
+        payload.department.strip(),
+        payload.batch.strip(),
+        payload.member_type.strip(),
+        payload.role_org.strip(),
+        payload.city.strip(),
+        1 if payload.mentor_available else 0,
+        lat,
+        lng,
+        payload.auth_provider.strip(),
+        verified_id,
+        pw_hash,
+        (payload.photo_url or "").strip(),
+        now,
+    ))
+    row = cur.fetchone()
+    conn.commit()
     cur.close()
     conn.close()
     return sanitize_member(row)
@@ -2662,60 +2682,6 @@ def login_user(payload: LoginPayload):
         raise HTTPException(status_code=401, detail="Incorrect 6-character password. Please try again or click 'Forgot Password?'.")
 
     return sanitize_member(row)
-
-
-@app.post("/api/auth/forgot-password")
-def reset_forgotten_password(payload: ForgotPasswordResetPayload):
-    clean_pw = validate_six_char_password(payload.new_password)
-    verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
-    new_pw_hash = hash_password(clean_pw)
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT * FROM members WHERE auth_provider = %s AND auth_identifier = %s",
-        (payload.auth_provider.strip(), verified_id)
-    )
-    row = cur.fetchone()
-    if not row:
-        cur.close()
-        conn.close()
-        raise HTTPException(status_code=404, detail="No account found with this ID.")
-
-    if row["name"].strip().lower() != payload.name.strip().lower() or row["institution"].strip().upper() != payload.institution.strip().upper():
-        cur.close()
-        conn.close()
-        raise HTTPException(status_code=401, detail="Full Name or Institution does not match this account.")
-
-    cur.execute("SELECT id FROM members WHERE password_hash = %s AND id != %s", (new_pw_hash, row["id"]))
-    taken = cur.fetchone()
-    if taken:
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="This password is already taken by another member. Please choose a unique 6-character password."
-        )
-
-    try:
-        cur.execute(
-            "UPDATE members SET password_hash = %s WHERE id = %s RETURNING *",
-            (new_pw_hash, row["id"])
-        )
-        updated = cur.fetchone()
-        conn.commit()
-    except psycopg2.IntegrityError:
-        conn.rollback()
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="This password is already taken by another member. Please choose a unique 6-character password."
-        )
-
-    cur.close()
-    conn.close()
-    return sanitize_member(updated)
 
 
 @app.put("/api/members/{member_id}")

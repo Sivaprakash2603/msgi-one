@@ -25,7 +25,6 @@ app.add_middleware(
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 CITY_COORDS = {
-    # India - Tamil Nadu & South India
     "chennai, india": (13.0827, 80.2707),
     "coimbatore, india": (11.0168, 76.9558),
     "madurai, india": (9.9252, 78.1198),
@@ -47,98 +46,38 @@ CITY_COORDS = {
     "vijayawada, india": (16.5062, 80.6480),
     "kochi, india": (9.9312, 76.2673),
     "thiruvananthapuram, india": (8.5241, 76.9366),
-    "kozhikode, india": (11.2588, 75.7804),
-    "thrissur, india": (10.5276, 76.2144),
-    "tirupati, india": (13.6288, 79.4192),
-    "nagercoil, india": (8.1833, 77.4119),
-
-    # India - West, North & East
     "mumbai, india": (19.0760, 72.8777),
     "pune, india": (18.5204, 73.8567),
     "ahmedabad, india": (23.0225, 72.5714),
-    "surat, india": (21.1702, 72.8311),
-    "nagpur, india": (21.1458, 79.0882),
     "new delhi, india": (28.6139, 77.2090),
     "gurugram, india": (28.4595, 77.0266),
     "noida, india": (28.5355, 77.3910),
-    "jaipur, india": (26.9124, 75.7873),
-    "chandigarh, india": (30.7333, 76.7794),
-    "lucknow, india": (26.8467, 80.9462),
-    "indore, india": (22.7196, 75.8577),
     "kolkata, india": (22.5726, 88.3639),
-    "bhubaneswar, india": (20.2961, 85.8245),
-    "guwahati, india": (26.1445, 91.7362),
-
-    # North America
     "seattle, usa": (47.6062, -122.3321),
     "san francisco, usa": (37.7749, -122.4194),
     "san jose, usa": (37.3382, -121.8863),
     "new york, usa": (40.7128, -74.0060),
     "austin, usa": (30.2672, -97.7431),
     "dallas, usa": (32.7767, -96.7970),
-    "houston, usa": (29.7604, -95.3698),
     "chicago, usa": (41.8781, -87.6298),
     "boston, usa": (42.3601, -71.0589),
-    "los angeles, usa": (34.0522, -118.2437),
-    "san diego, usa": (32.7157, -117.1611),
-    "atlanta, usa": (33.7490, -84.3880),
-    "washington dc, usa": (38.9072, -77.0369),
-    "denver, usa": (39.7392, -104.9903),
-    "phoenix, usa": (33.4484, -112.0740),
-    "raleigh, usa": (35.7796, -78.6382),
-    "detroit, usa": (42.3314, -83.0458),
     "toronto, canada": (43.6532, -79.3832),
     "vancouver, canada": (49.2827, -123.1207),
-    "montreal, canada": (45.5017, -73.5673),
-    "ottawa, canada": (45.4215, -75.6972),
-    "calgary, canada": (51.0447, -114.0719),
-
-    # Europe & UK
     "london, uk": (51.5072, -0.1276),
-    "manchester, uk": (53.4808, -2.2426),
-    "birmingham, uk": (52.4862, -1.8904),
-    "edinburgh, uk": (55.9533, -3.1883),
     "dublin, ireland": (53.3498, -6.2603),
     "munich, germany": (48.1351, 11.5820),
     "berlin, germany": (52.5200, 13.4050),
-    "frankfurt, germany": (50.1109, 8.6821),
     "stuttgart, germany": (48.7758, 9.1829),
-    "hamburg, germany": (53.5511, 9.9937),
     "paris, france": (48.8566, 2.3522),
     "amsterdam, netherlands": (52.3676, 4.9041),
-    "rotterdam, netherlands": (51.9244, 4.4777),
     "zurich, switzerland": (47.3769, 8.5417),
-    "geneva, switzerland": (46.2044, 6.1432),
-    "stockholm, sweden": (59.3293, 18.0686),
-    "oslo, norway": (59.9139, 10.7522),
-    "copenhagen, denmark": (55.6761, 12.5683),
-    "madrid, spain": (40.4168, -3.7038),
-    "milan, italy": (45.4642, 9.1900),
-
-    # Middle East & Africa
     "dubai, uae": (25.2048, 55.2708),
     "abu dhabi, uae": (24.4539, 54.3773),
-    "sharjah, uae": (25.3463, 55.4209),
     "doha, qatar": (25.2854, 51.5310),
     "riyadh, saudi arabia": (24.7136, 46.6753),
-    "jeddah, saudi arabia": (21.4858, 39.1925),
-    "muscat, oman": (23.5880, 58.3829),
-    "kuwait city, kuwait": (29.3759, 47.9774),
-    "manama, bahrain": (26.2285, 50.5860),
-    "johannesburg, south africa": (-26.2041, 28.0473),
-
-    # Asia-Pacific & Oceania
     "singapore, singapore": (1.3521, 103.8198),
     "kuala lumpur, malaysia": (3.1390, 101.6869),
-    "bangkok, thailand": (13.7563, 100.5018),
-    "jakarta, indonesia": (-6.2088, 106.8456),
-    "manila, philippines": (14.5995, 120.9842),
-    "ho chi minh city, vietnam": (10.8231, 106.6297),
-    "hong kong, china": (22.3193, 114.1694),
-    "shanghai, china": (31.2304, 121.4737),
     "tokyo, japan": (35.6762, 139.6503),
-    "osaka, japan": (34.6937, 135.5023),
-    "seoul, south korea": (37.5665, 126.9780),
     "sydney, australia": (-33.8688, 151.2093),
     "melbourne, australia": (-37.8136, 144.9631),
 }
@@ -555,18 +494,17 @@ HTML_APP = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MSGI One — Alumni & Student Intelligence Network</title>
+  <title>MSGI One — Alumni Network</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --navy: #0a1931;
-      --navy-mid: #132c54;
       --gold: #f5a623;
       --gold-dark: #c98004;
-      --bg: #f1f5f9;
+      --bg: #f4f6fa;
       --text: #0f172a;
-      --muted: #475569;
+      --muted: #64748b;
       --green: #16a34a;
       --blue: #0284c7;
       --purple: #7c3aed;
@@ -581,16 +519,15 @@ HTML_APP = """<!DOCTYPE html>
       display: flex; align-items: center; justify-content: center; padding: 16px;
     }
     .auth-card {
-      background: #fff; width: 100%; max-width: 470px;
-      border-radius: 22px; padding: 22px 20px;
+      background: #fff; width: 100%; max-width: 440px;
+      border-radius: 22px; padding: 24px 20px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
       max-height: 94vh; overflow-y: auto;
     }
-    .auth-header { text-align: center; margin-bottom: 14px; }
+    .auth-header { text-align: center; margin-bottom: 16px; }
     .auth-logo {
-      width: 62px; height: 62px; border-radius: 16px;
-      background: linear-gradient(145deg, #0a1931 0%, #162e58 100%);
-      border: 2.5px solid var(--gold);
+      width: 60px; height: 60px; border-radius: 16px;
+      background: #0a1931; border: 2.5px solid var(--gold);
       display: inline-grid; place-items: center; margin-bottom: 8px;
     }
     .auth-header h1 { font-size: 21px; color: var(--navy); font-weight: 800; }
@@ -602,12 +539,12 @@ HTML_APP = """<!DOCTYPE html>
     }
     .auth-tab {
       border: none; background: none; padding: 9px 6px;
-      font-size: 12px; font-weight: 800; color: var(--muted);
+      font-size: 12.5px; font-weight: 800; color: var(--muted);
       border-radius: 9px; cursor: pointer;
     }
     .auth-tab.active { background: #fff; color: var(--navy); box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
 
-    .provider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .provider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
     .provider-btn {
       border: 1.5px solid #cbd5e1; background: #fff; border-radius: 12px;
       padding: 9px 6px; font-size: 12px; font-weight: 800; color: var(--navy);
@@ -615,10 +552,10 @@ HTML_APP = """<!DOCTYPE html>
     }
     .provider-btn.selected { border-color: var(--navy); background: #fef3c7; }
 
-    .form-grid { display: grid; gap: 9px; }
+    .form-grid { display: grid; gap: 10px; }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     input, select, textarea {
-      width: 100%; padding: 10px 12px; border-radius: 10px;
+      width: 100%; padding: 11px 12px; border-radius: 11px;
       border: 1px solid #cbd5e1; font-size: 13.5px; background: #fff; color: var(--text);
     }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(245,166,35,0.16); }
@@ -630,15 +567,14 @@ HTML_APP = """<!DOCTYPE html>
     .forgot-link-row { display: flex; justify-content: flex-end; }
     .forgot-link-btn { background: none; border: none; color: #1d4ed8; font-size: 12px; font-weight: 800; cursor: pointer; text-decoration: underline; }
     .back-link-btn { background: #f1f5f9; border: 1px solid #cbd5e1; color: var(--navy); font-size: 12px; font-weight: 800; padding: 9px; border-radius: 10px; cursor: pointer; text-align: center; }
-    .pw-helper { font-size: 11px; color: var(--muted); margin-top: -4px; }
 
-    /* APP SHELL */
-    .app-shell { padding-bottom: 84px; }
-    .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 14px 16px 20px; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    /* CLEAN COMPACT HEADER */
+    .app-shell { padding-bottom: 82px; }
+    .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 14px 16px 16px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .brand { display: flex; align-items: center; gap: 10px; }
     .logo {
-      width: 42px; height: 42px; border-radius: 11px;
+      width: 40px; height: 40px; border-radius: 11px;
       background: #0a1931; border: 2px solid var(--gold);
       display: grid; place-items: center;
     }
@@ -658,125 +594,238 @@ HTML_APP = """<!DOCTYPE html>
     }
     .top-mini-avatar img { width: 100%; height: 100%; object-fit: cover; }
     .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
-    .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 10px; padding: 8px 12px; font-weight: 800; font-size: 12px; cursor: pointer; }
-    .btn-navy { background: var(--navy); color: #fff; border: none; border-radius: 10px; padding: 8px 12px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 10px; padding: 8px 13px; font-weight: 800; font-size: 12px; cursor: pointer; }
+    .btn-navy { background: var(--navy); color: #fff; border: none; border-radius: 10px; padding: 8px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
     .btn-outline { background: #fff; color: var(--navy); border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 11px; font-weight: 700; font-size: 12px; cursor: pointer; }
     .btn-danger-sm { background: #dc2626; color: #fff; border: none; border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
     .btn-leave-sm { background: rgba(255,255,255,0.14); color: #fecaca; border: 1px solid rgba(254,202,202,0.4); border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
 
-    .user-banner {
-      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
-      border-radius: 12px; padding: 9px 12px; margin-bottom: 12px;
-      display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; cursor: pointer;
-    }
-    .banner-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .banner-avatar {
-      width: 36px; height: 36px; border-radius: 10px;
-      background: var(--gold); color: var(--navy); font-weight: 900; font-size: 13px;
-      display: grid; place-items: center; overflow: hidden; flex-shrink: 0;
-    }
-    .banner-avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.5px; padding: 3px 9px; border-radius: 999px; margin-bottom: 7px; }
-    .hero h1 { font-size: 19px; line-height: 1.25; margin-bottom: 6px; }
+    .container { max-width: 980px; margin: 0 auto; padding: 14px; }
 
-    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 10px; }
-    .stat-box { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 11px; padding: 9px 4px; text-align: center; }
-    .stat-num { font-size: 18px; font-weight: 800; color: var(--gold); }
-    .stat-num.green { color: #4ade80; }
-    .stat-num.blue { color: #38bdf8; }
-    .stat-num.purple { color: #c084fc; }
-    .stat-label { font-size: 10px; color: #cbd5e1; margin-top: 2px; }
-
-    .container { max-width: 1020px; margin: 0 auto; padding: 14px; }
-
-    /* SOP FILTER PANEL */
-    .filter-card {
-      background: #fff; border-radius: 15px; padding: 14px;
-      box-shadow: 0 4px 16px rgba(10, 25, 49, 0.07);
-      border: 1px solid #dbe4f0;
-      display: grid; gap: 10px; margin-bottom: 14px;
+    /* PROGRESSIVE SEARCH BAR + COLLAPSIBLE FILTER DRAWER */
+    .search-shell {
+      background: #fff;
+      border-radius: 16px;
+      padding: 10px;
+      box-shadow: 0 4px 18px rgba(10, 25, 49, 0.07);
+      border: 1.5px solid #e2e8f0;
+      margin-bottom: 14px;
     }
-    .filter-top-bar {
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    .search-main-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .search-input-wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+    }
+    .search-icon {
+      position: absolute;
+      left: 13px;
+      font-size: 15px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .search-main-input {
+      width: 100%;
+      padding: 12px 36px 12px 38px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      font-size: 14px;
+      background: #f8fafc;
+      transition: all 0.15s ease;
+    }
+    .search-main-input:focus {
+      background: #fff;
+      border-color: var(--navy);
+      box-shadow: 0 0 0 3px rgba(10, 25, 49, 0.08);
+    }
+    .clear-search-x {
+      position: absolute;
+      right: 10px;
+      background: #e2e8f0;
+      border: none;
+      color: var(--navy);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 11px;
+      font-weight: 900;
+      cursor: pointer;
+      display: none;
+    }
+    .filter-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      background: #fff;
+      color: var(--navy);
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .filter-toggle-btn.open, .filter-toggle-btn.has-filters {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .filter-count-pill {
+      background: var(--gold);
+      color: var(--navy);
+      font-size: 11px;
+      font-weight: 900;
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    /* HIDDEN BY DEFAULT — OPENS ONLY WHEN CLICKED */
+    .filter-drawer {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #e2e8f0;
+      display: grid;
+      gap: 11px;
+    }
+    .drawer-header-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
     }
     .logic-switch {
-      display: inline-flex; background: #e2e8f0; border-radius: 10px; padding: 3px;
+      display: inline-flex;
+      background: #eef2f8;
+      border-radius: 10px;
+      padding: 3px;
     }
     .logic-btn {
-      border: none; background: none; padding: 6px 10px; border-radius: 8px;
-      font-size: 11.5px; font-weight: 800; color: var(--muted); cursor: pointer;
+      border: none;
+      background: none;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--muted);
+      cursor: pointer;
     }
     .logic-btn.active { background: var(--navy); color: #fff; }
-    .filter-grid-responsive {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px;
+
+    .filter-grid-clean {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 8px;
     }
     .toggle-pills {
-      display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
     }
     .toggle-chip {
-      display: inline-flex; align-items: center; gap: 6px;
-      background: #f8fafc; border: 1.5px solid #cbd5e1;
-      border-radius: 999px; padding: 6px 12px;
-      font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer;
-      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #f8fafc;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--navy);
+      cursor: pointer;
     }
     .toggle-chip.active {
-      background: #fef3c7; border-color: var(--gold-dark); color: #78350f;
+      background: #fef3c7;
+      border-color: var(--gold-dark);
+      color: #78350f;
     }
-    .active-chips-row {
-      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-    }
-    .active-filter-chip {
-      display: inline-flex; align-items: center; gap: 5px;
-      background: #e0f2fe; color: #075985; border: 1px solid #bae6fd;
-      border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 700;
-    }
-    .active-filter-chip button {
-      background: none; border: none; color: #0369a1; font-weight: 900; cursor: pointer; font-size: 12px;
-    }
-    .result-toolbar {
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      gap: 8px; background: #fff; padding: 10px 13px; border-radius: 12px;
-      border: 1px solid #e2e8f0; margin-bottom: 12px; font-size: 12.5px;
+    .drawer-footer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed #e2e8f0;
     }
 
-    /* CARDS & TAGS */
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+    .active-chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: 9px;
+    }
+    .active-filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #e0f2fe;
+      color: #075985;
+      border: 1px solid #bae6fd;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .active-filter-chip button {
+      background: none;
+      border: none;
+      color: #0369a1;
+      font-weight: 900;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .clean-count-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      padding: 0 4px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* CLEAN ALUMNI CARDS */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(305px, 1fr)); gap: 12px; }
     .grid-single { display: grid; gap: 11px; }
-    .card { background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 3px 12px rgba(10, 25, 49, 0.05); border: 1px solid #e2e8f0; display: flex; flex-direction: column; justify-content: space-between; }
+    .card { background: #fff; border-radius: 15px; padding: 15px; box-shadow: 0 2px 10px rgba(10, 25, 49, 0.04); border: 1px solid #e2e8f0; display: flex; flex-direction: column; justify-content: space-between; }
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
     .avatar {
       width: 46px; height: 46px; border-radius: 12px;
       background: var(--navy); color: #fff; font-weight: 800;
       display: grid; place-items: center; font-size: 14px;
-      flex-shrink: 0; overflow: hidden; cursor: pointer; border: 1.5px solid #dbe4f0;
+      flex-shrink: 0; overflow: hidden; cursor: pointer;
     }
     .avatar img { width: 100%; height: 100%; object-fit: cover; }
     .member-info { flex: 1; min-width: 0; }
-    .member-name { font-size: 15px; font-weight: 800; color: var(--navy); cursor: pointer; }
+    .member-name { font-size: 15.5px; font-weight: 800; color: var(--navy); cursor: pointer; }
     .member-name:hover { text-decoration: underline; }
     .member-sub { font-size: 12px; font-weight: 700; color: var(--gold-dark); margin-top: 2px; }
-    .role-pill { font-size: 10.5px; font-weight: 800; padding: 4px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; white-space: nowrap; }
+    .role-pill { font-size: 10.5px; font-weight: 800; padding: 4px 9px; border-radius: 999px; background: #fef3c7; color: #92400e; white-space: nowrap; }
     .role-pill.alumni { background: #e0f2fe; color: #075985; }
     .role-pill.job { background: #dcfce7; color: #166534; }
 
-    .badge-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
-    .mini-tag { font-size: 10.5px; font-weight: 700; padding: 3px 7px; border-radius: 6px; background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
-    .mini-tag.verified { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
-    .mini-tag.founder { background: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
-    .mini-tag.studies { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-    .mini-tag.skill { background: #fffbeb; color: #92400e; border-color: #fde68a; }
-
-    .meta { margin-top: 9px; font-size: 12.5px; color: var(--muted); display: grid; gap: 4px; }
+    .meta { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
     .meta strong { color: var(--text); }
-    .card-footer { margin-top: 11px; padding-top: 9px; border-top: 1px solid #eef2f8; display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; }
+    .card-footer { margin-top: 12px; padding-top: 10px; border-top: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; }
     .mentor-tag { color: var(--green); font-weight: 700; }
 
-    .connect-btn { background: var(--navy); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .connect-btn { background: var(--navy); color: #fff; border: none; border-radius: 10px; padding: 7px 13px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .connect-btn.pending { background: #e2e8f0; color: #475569; cursor: default; }
     .connect-btn.accepted { background: var(--green); color: #fff; }
-    .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
-    .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 9px; padding: 7px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 10px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 10px; padding: 7px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 
     /* ANALYTICS BARS */
     .bar-row { margin-bottom: 9px; }
@@ -799,18 +848,21 @@ HTML_APP = """<!DOCTYPE html>
     .profile-detail-label { font-size: 10.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
     .profile-detail-val { font-size: 13px; font-weight: 700; color: var(--navy); margin-top: 2px; word-break: break-word; }
 
-    #worldMap { width: 100%; height: 430px; border-radius: 14px; border: 2px solid #dbe4f0; z-index: 1; }
-    .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); border: 1px solid #e2e8f0; }
+    #worldMap { width: 100%; height: 380px; border-radius: 14px; border: 1px solid #dbe4f0; z-index: 1; margin-bottom: 14px; }
+    .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; border: 1px solid #e2e8f0; }
+
+    /* SUB-SWITCHERS */
+    .sub-switch { display: grid; grid-template-columns: 1fr 1fr; background: #e2e8f0; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+    .sub-switch-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; background: #e2e8f0; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+    .sub-btn { border: none; background: none; padding: 9px 6px; font-size: 12px; font-weight: 800; color: var(--muted); border-radius: 9px; cursor: pointer; }
+    .sub-btn.active { background: #fff; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
 
     /* CHAT */
-    .chat-mode-switch { display: grid; grid-template-columns: 1fr 1fr; background: #e2e8f0; border-radius: 12px; padding: 4px; }
-    .chat-mode-btn { border: none; background: none; padding: 9px; font-size: 12.5px; font-weight: 800; color: var(--muted); border-radius: 9px; cursor: pointer; }
-    .chat-mode-btn.active { background: #fff; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
     .chat-layout { display: grid; gap: 11px; }
     .chat-contacts { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; align-items: center; }
     .contact-chip { background: #fff; border: 1px solid #cbd5e1; border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; white-space: nowrap; }
     .contact-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
-    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 400px; }
+    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 390px; }
     .chat-header { background: var(--navy); color: #fff; padding: 11px 14px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; background: #f8fafc; }
     .msg-bubble { max-width: 82%; padding: 9px 12px; border-radius: 13px; font-size: 13px; line-height: 1.4; background: #fff; border: 1px solid #e2e8f0; align-self: flex-start; }
@@ -823,11 +875,11 @@ HTML_APP = """<!DOCTYPE html>
     .member-pick-item { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
     .member-pick-item input { width: auto; }
 
-    /* BOTTOM NAV (6 TABS) */
-    .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(6, 1fr); padding: 7px 2px; z-index: 999; }
-    .nav-btn { position: relative; background: none; border: none; padding: 8px 2px; font-size: 10.5px; font-weight: 800; color: var(--muted); cursor: pointer; border-radius: 9px; }
+    /* CLEAN 4-TAB BOTTOM NAVIGATION */
+    .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(4, 1fr); padding: 7px 6px; z-index: 999; }
+    .nav-btn { position: relative; background: none; border: none; padding: 9px 4px; font-size: 11.5px; font-weight: 800; color: var(--muted); cursor: pointer; border-radius: 10px; }
     .nav-btn.active { color: var(--navy); background: #fef3c7; }
-    .badge-dot { background: #dc2626; color: #fff; font-size: 9px; padding: 1px 5px; border-radius: 999px; margin-left: 2px; }
+    .badge-dot { background: #dc2626; color: #fff; font-size: 9px; padding: 1px 5px; border-radius: 999px; margin-left: 3px; }
 
     /* MODALS */
     .modal-backdrop { position: fixed; inset: 0; background: rgba(7, 19, 38, 0.72); display: none; place-items: center; padding: 16px; z-index: 2000; }
@@ -852,14 +904,14 @@ HTML_APP = """<!DOCTYPE html>
     <div class="auth-card">
       <div class="auth-header">
         <div class="auth-logo">
-          <svg width="50" height="50" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <svg width="46" height="46" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="2.5"/>
             <text x="32" y="40" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="19">M1</text>
             <text x="32" y="50" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="6.5" letter-spacing="1.4">MSGI ONE</text>
           </svg>
         </div>
-        <h1>MSGI One Alumni Network</h1>
-        <p id="authSubtitle">MSEC • MSSM • MCW • IIET Verified Alumni & Student Directory</p>
+        <h1>MSGI One</h1>
+        <p>MSEC • MSSM • MCW • IIET Alumni Network</p>
       </div>
 
       <div class="auth-tabs" id="authTabsBar">
@@ -879,22 +931,17 @@ HTML_APP = """<!DOCTYPE html>
         </button>
       </div>
 
-      <!-- SIGN IN FORM -->
       <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
         <input id="loginId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="6-digit number or 6-letter word password" required />
+        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="6-character password" required />
         <div class="forgot-link-row">
           <button type="button" class="forgot-link-btn" onclick="openForgotPasswordPage()">Forgot Password?</button>
         </div>
         <div class="error-msg" id="loginError"></div>
-        <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
+        <button type="submit" class="btn-primary">Sign In →</button>
       </form>
 
-      <!-- FORGOT PASSWORD FORM -->
       <form class="form-grid hidden" id="forgotPasswordForm" onsubmit="handleForgotPasswordReset(event)">
-        <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:9px 11px;border-radius:10px;font-size:12px;font-weight:700;">
-          Verify your registered details to set a new 6-character password
-        </div>
         <input id="forgotIdInput" placeholder="Enter your registered ID" required />
         <input id="forgotNameInput" placeholder="Registered Full Name" required />
         <select id="forgotInstInput">
@@ -909,13 +956,12 @@ HTML_APP = """<!DOCTYPE html>
         <button type="button" class="back-link-btn" onclick="closeForgotPasswordPage()">← Back to Sign In</button>
       </form>
 
-      <!-- REGISTER FORM (SOP FULL SCHEMA) -->
       <form class="form-grid hidden" id="registerForm" onsubmit="handleRegister(event)">
         <div class="photo-picker-box">
           <div class="photo-preview-circle" id="regPhotoPreview">📷</div>
           <div class="photo-upload-controls">
             <label class="btn-upload-photo">
-              + Upload Profile Photo (Optional)
+              + Upload Photo (Optional)
               <input type="file" id="regPhotoFile" accept="image/*" class="hidden" onchange="handlePhotoFileSelect(event, 'reg')" />
             </label>
             <button type="button" id="regRemovePhotoBtn" class="btn-remove-photo hidden" onclick="clearSelectedPhoto('reg')">Remove photo</button>
@@ -923,8 +969,8 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Password (6 digits or 6-letter word)" required />
-        <input id="regName" placeholder="Full Name (e.g., Arjun Kumar)" required />
+        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create 6-character password" required />
+        <input id="regName" placeholder="Full Name" required />
 
         <div class="row-2">
           <select id="regInst" onchange="updateRegDepartments()">
@@ -937,7 +983,7 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <div class="row-2">
-          <input id="regBatch" placeholder="Batch / Year (e.g., 2024 or '30)" required />
+          <input id="regBatch" placeholder="Batch Year (e.g., 2024)" required />
           <select id="regType">
             <option value="Alumni">Alumni</option>
             <option value="Student">Student</option>
@@ -945,8 +991,8 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <div class="row-2">
-          <input id="regDesignation" placeholder="Designation (e.g., Software Engineer)" required />
-          <input id="regCompany" placeholder="Company / Org (e.g., Zoho)" required />
+          <input id="regDesignation" placeholder="Role / Designation" required />
+          <input id="regCompany" placeholder="Company / Campus" required />
         </div>
 
         <div class="row-2">
@@ -961,305 +1007,269 @@ HTML_APP = """<!DOCTYPE html>
             <option value="Healthcare & Biotech">Healthcare & Biotech</option>
             <option value="Higher Education & Research">Higher Education & Research</option>
           </select>
-          <input id="regCity" list="citySuggestions" placeholder="Location (e.g., Chennai, India)" required />
+          <input id="regCity" list="citySuggestions" placeholder="City (e.g., Chennai, India)" required />
         </div>
 
-        <input id="regSkills" placeholder="Skills (e.g., Python, C, Embedded, React, Cloud)" />
-        <input id="regHigherStudies" placeholder="Higher Studies (Optional: e.g., M.S. CS at TU Munich / MBA IIM)" />
+        <input id="regSkills" placeholder="Skills (e.g., Python, C, React)" />
+        <input id="regHigherStudies" placeholder="Higher Studies (Optional: e.g., MS / MBA)" />
 
         <div class="row-2">
-          <label class="checkbox-row">
-            <input type="checkbox" id="regEntrepreneur" /> Entrepreneur / Founder
-          </label>
-          <label class="checkbox-row">
-            <input type="checkbox" id="regMentor" /> Open to Mentorship
-          </label>
+          <label class="checkbox-row"><input type="checkbox" id="regEntrepreneur" /> Founder</label>
+          <label class="checkbox-row"><input type="checkbox" id="regMentor" /> Mentor</label>
         </div>
 
         <select id="regVisibility">
-          <option value="connections">Contact Privacy: Show only to Accepted Connections</option>
-          <option value="public">Contact Privacy: Visible to Verified MSGI Members</option>
+          <option value="connections">Privacy: Contact visible to Connections</option>
+          <option value="public">Privacy: Contact visible to MSGI Members</option>
         </select>
-
-        <label class="checkbox-row" style="font-size:11.5px;color:var(--muted);">
-          <input type="checkbox" id="regConsent" checked required /> I consent to display my academic & career profile in the MSGI Alumni Directory.
-        </label>
 
         <datalist id="citySuggestions"></datalist>
         <div class="error-msg" id="registerError"></div>
-        <button type="submit" class="btn-primary">Create Verified Account →</button>
+        <button type="submit" class="btn-primary">Create Account →</button>
       </form>
     </div>
   </div>
 
-  <!-- MAIN APPLICATION SHELL -->
+  <!-- MAIN APPLICATION SHELL (CLEAN & UNCLUTTERED) -->
   <div class="app-shell hidden" id="appShell">
     <header class="hero">
       <div class="topbar">
         <div class="brand">
           <div class="logo">
-            <svg width="34" height="34" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <svg width="32" height="32" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="3"/>
               <text x="32" y="42" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="22">M1</text>
             </svg>
           </div>
           <div>
             <div class="brand-title">MSGI One</div>
-            <div style="font-size:10px;color:#86efac;">● Alumni Intelligence & Filter Engine</div>
+            <div id="headerUserSubtitle" style="font-size:11px;color:#cbd5e1;">MSEC • MSSM • MCW • IIET</div>
           </div>
         </div>
         <div class="topbar-actions">
           <button class="btn-profile-top" onclick="openMyProfileModal()">
             <span class="top-mini-avatar" id="topProfileAvatar">👤</span>
-            <span>Profile</span>
+            <span>My Profile</span>
           </button>
-          <button class="btn-logout" onclick="logoutUser()">Logout ↪</button>
-        </div>
-      </div>
-
-      <div class="user-banner" onclick="openMyProfileModal()">
-        <div class="banner-left">
-          <div class="banner-avatar" id="bannerUserAvatar">M1</div>
-          <div style="min-width:0;">
-            <strong id="loggedUserName">Member</strong>
-            <div id="loggedUserSub" style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Verified Account</div>
-          </div>
-        </div>
-        <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;flex-shrink:0;" id="loggedUserBadge">✓ Verified</span>
-      </div>
-
-      <div class="eyebrow">MSEC • MSSM • MCW • IIET UNIFIED ALUMNI PLATFORM</div>
-      <h1>Multi-Criteria Alumni Search, Analytics & Mentorship.</h1>
-
-      <div class="stats">
-        <div class="stat-box">
-          <div class="stat-num" id="statMembers">0</div>
-          <div class="stat-label">Total Records</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-num green" id="statMentors">0</div>
-          <div class="stat-label">Mentors</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-num blue" id="statCities">0</div>
-          <div class="stat-label">Global Hubs</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-num purple" id="statFounders">0</div>
-          <div class="stat-label">Founders / MS</div>
+          <button class="btn-logout" onclick="logoutUser()">Logout</button>
         </div>
       </div>
     </header>
 
     <main class="container">
-      <!-- TAB 1: SOP MULTI-PARAMETER DIRECTORY & FILTER ENGINE -->
+      <!-- TAB 1: CLEAN DIRECTORY WITH PROGRESSIVE SEARCH & COLLAPSIBLE FILTER DRAWER -->
       <section id="tab-directory">
-        <div class="filter-card">
-          <div class="filter-top-bar">
-            <div style="font-weight:800;font-size:13.5px;color:var(--navy);">🔍 Multi-Criteria Alumni Filter Engine</div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span style="font-size:11px;font-weight:700;color:var(--muted);">Combine Mode:</span>
-              <div class="logic-switch" title="Choose whether results must match ALL selected filters (AND) or ANY selected filter (OR)">
-                <button type="button" class="logic-btn active" id="logicAndBtn" onclick="setFilterLogic('AND')">Match ALL (AND)</button>
-                <button type="button" class="logic-btn" id="logicOrBtn" onclick="setFilterLogic('OR')">Match ANY (OR)</button>
-              </div>
-              <button type="button" class="btn-outline" style="padding:6px 10px;font-size:11.5px;" onclick="resetAllFilters()">↺ Reset Filters</button>
+        <div class="search-shell">
+          <div class="search-main-row">
+            <div class="search-input-wrap">
+              <span class="search-icon">🔍</span>
+              <input
+                type="text"
+                id="searchInput"
+                class="search-main-input"
+                placeholder="Search alumni by name, company, skill, batch, or city..."
+                onfocus="expandFilterDrawer()"
+                oninput="onSearchInput()"
+              />
+              <button type="button" id="clearSearchBtn" class="clear-search-x" onclick="clearSearchText()">✕</button>
             </div>
-          </div>
-
-          <!-- Primary Keyword Search -->
-          <input type="text" id="searchInput" placeholder="Keyword search across name, company, designation, domain, skills, higher studies, or city..." oninput="renderDirectory()" />
-
-          <!-- Row 1: Institution, Department, Batch/Year, Location -->
-          <div class="filter-grid-responsive">
-            <select id="instFilter" onchange="onInstFilterChange()">
-              <option value="">All Institutions (MSEC, MSSM, MCW, IIET)</option>
-              <option value="MSEC">MSEC (Engineering)</option>
-              <option value="MSSM">MSSM (Management)</option>
-              <option value="MCW">MCW (Arts & Science)</option>
-              <option value="IIET">IIET (Engineering & Tech)</option>
-            </select>
-            <select id="deptFilter" onchange="renderDirectory()"></select>
-            <select id="batchFilter" onchange="renderDirectory()">
-              <option value="">All Batch / Years</option>
-            </select>
-            <select id="cityFilter" onchange="renderDirectory()">
-              <option value="">All Locations</option>
-            </select>
-          </div>
-
-          <!-- Row 2: Company, Designation, Industry Domain, Skills -->
-          <div class="filter-grid-responsive">
-            <input type="text" id="companyFilter" list="companySuggestions" placeholder="Filter by Company (e.g., Zoho, TCS, Google)" oninput="renderDirectory()" />
-            <input type="text" id="designationFilter" list="designationSuggestions" placeholder="Filter by Designation (e.g., Engineer, Manager)" oninput="renderDirectory()" />
-            <select id="domainFilter" onchange="renderDirectory()">
-              <option value="">All Industry Domains</option>
-              <option value="Software & IT">Software & IT</option>
-              <option value="AI & Data Science">AI & Data Science</option>
-              <option value="Core Electronics & Embedded">Core Electronics & Embedded</option>
-              <option value="Core Mechanical & Manufacturing">Core Mechanical & Manufacturing</option>
-              <option value="Civil & Infrastructure">Civil & Infrastructure</option>
-              <option value="Finance & FinTech">Finance & FinTech</option>
-              <option value="Management & Consulting">Management & Consulting</option>
-              <option value="Healthcare & Biotech">Healthcare & Biotech</option>
-              <option value="Higher Education & Research">Higher Education & Research</option>
-            </select>
-            <input type="text" id="skillFilter" placeholder="Filter by Skills (e.g., Python, VLSI, React)" oninput="renderDirectory()" />
-          </div>
-
-          <datalist id="companySuggestions"></datalist>
-          <datalist id="designationSuggestions"></datalist>
-
-          <!-- Row 3: Quick Boolean Toggle Chips (SOP: Mentorship, Higher Studies, Entrepreneurs, Alumni Only) -->
-          <div class="toggle-pills">
-            <button type="button" class="toggle-chip" id="chipAlumniOnly" onclick="toggleBooleanFilter('alumniOnly')">🎓 Alumni Only</button>
-            <button type="button" class="toggle-chip" id="chipMentor" onclick="toggleBooleanFilter('mentor')">🤝 Mentorship Available</button>
-            <button type="button" class="toggle-chip" id="chipHigherStudies" onclick="toggleBooleanFilter('higherStudies')">📚 Higher Studies (MS/MBA/PhD)</button>
-            <button type="button" class="toggle-chip" id="chipEntrepreneur" onclick="toggleBooleanFilter('entrepreneur')">🚀 Entrepreneurs / Founders</button>
-          </div>
-
-          <!-- Active Filter Chips Strip -->
-          <div class="active-chips-row hidden" id="activeFilterChips"></div>
-        </div>
-
-        <!-- Results Toolbar: Live Count, Query Speed, Sorting & Demo Seeder -->
-        <div class="result-toolbar">
-          <div>
-            <strong id="resultCountLabel" style="color:var(--navy);">0 matching records</strong>
-            <span id="querySpeedLabel" style="font-size:11px;color:var(--green);font-weight:700;margin-left:6px;"></span>
-          </div>
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <select id="sortSelect" style="width:auto;padding:6px 10px;font-size:12px;font-weight:700;" onchange="renderDirectory()">
-              <option value="newest">Sort: Recently Added</option>
-              <option value="name_asc">Sort: Name (A → Z)</option>
-              <option value="batch_desc">Sort: Batch Year (Newest)</option>
-              <option value="batch_asc">Sort: Batch Year (Oldest)</option>
-              <option value="company_asc">Sort: Company (A → Z)</option>
-            </select>
-            <button type="button" class="btn-navy" style="padding:6px 10px;font-size:11.5px;" onclick="seedDemoRecords()" title="Populate 40 realistic MSGI alumni records to test large-dataset filtering">
-              + Seed 40 Alumni (Demo)
+            <button type="button" id="filterToggleBtn" class="filter-toggle-btn" onclick="toggleFilterDrawer()">
+              <span>Filters</span>
+              <span id="activeFilterBadge" class="filter-count-pill hidden">0</span>
+              <span id="filterArrow">▾</span>
             </button>
           </div>
+
+          <!-- Active Filter Chips (Shown only when filters are applied) -->
+          <div class="active-chips-row hidden" id="activeFilterChips"></div>
+
+          <!-- COLLAPSIBLE FILTER DRAWER (HIDDEN BY DEFAULT UNTIL SEARCH OR FILTERS CLICKED) -->
+          <div class="filter-drawer hidden" id="filterDrawer">
+            <div class="drawer-header-bar">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="font-size:11.5px;font-weight:700;color:var(--muted);">Filter Mode:</span>
+                <div class="logic-switch">
+                  <button type="button" class="logic-btn active" id="logicAndBtn" onclick="setFilterLogic('AND')">Match ALL (AND)</button>
+                  <button type="button" class="logic-btn" id="logicOrBtn" onclick="setFilterLogic('OR')">Match ANY (OR)</button>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn-outline" style="padding:6px 10px;font-size:11.5px;" onclick="resetAllFilters()">↺ Reset</button>
+                <button type="button" class="btn-navy" style="padding:6px 10px;font-size:11.5px;" onclick="collapseFilterDrawer()">Hide ▲</button>
+              </div>
+            </div>
+
+            <div class="filter-grid-clean">
+              <select id="instFilter" onchange="onInstFilterChange()">
+                <option value="">All Institutions</option>
+                <option value="MSEC">MSEC</option>
+                <option value="MSSM">MSSM</option>
+                <option value="MCW">MCW</option>
+                <option value="IIET">IIET</option>
+              </select>
+              <select id="deptFilter" onchange="renderDirectory()"></select>
+              <select id="batchFilter" onchange="renderDirectory()">
+                <option value="">All Batch / Years</option>
+              </select>
+              <select id="cityFilter" onchange="renderDirectory()">
+                <option value="">All Locations</option>
+              </select>
+              <input type="text" id="companyFilter" list="companySuggestions" placeholder="Company (e.g., Zoho, Google)" oninput="renderDirectory()" />
+              <input type="text" id="designationFilter" list="designationSuggestions" placeholder="Designation (e.g., Engineer)" oninput="renderDirectory()" />
+              <select id="domainFilter" onchange="renderDirectory()">
+                <option value="">All Industry Domains</option>
+                <option value="Software & IT">Software & IT</option>
+                <option value="AI & Data Science">AI & Data Science</option>
+                <option value="Core Electronics & Embedded">Core Electronics & Embedded</option>
+                <option value="Core Mechanical & Manufacturing">Core Mechanical & Manufacturing</option>
+                <option value="Civil & Infrastructure">Civil & Infrastructure</option>
+                <option value="Finance & FinTech">Finance & FinTech</option>
+                <option value="Management & Consulting">Management & Consulting</option>
+                <option value="Healthcare & Biotech">Healthcare & Biotech</option>
+                <option value="Higher Education & Research">Higher Education & Research</option>
+              </select>
+              <input type="text" id="skillFilter" placeholder="Skills (e.g., Python, VLSI)" oninput="renderDirectory()" />
+            </div>
+
+            <datalist id="companySuggestions"></datalist>
+            <datalist id="designationSuggestions"></datalist>
+
+            <div class="toggle-pills">
+              <button type="button" class="toggle-chip" id="chipAlumniOnly" onclick="toggleBooleanFilter('alumniOnly')">🎓 Alumni Only</button>
+              <button type="button" class="toggle-chip" id="chipMentor" onclick="toggleBooleanFilter('mentor')">🤝 Mentors</button>
+              <button type="button" class="toggle-chip" id="chipHigherStudies" onclick="toggleBooleanFilter('higherStudies')">📚 Higher Studies</button>
+              <button type="button" class="toggle-chip" id="chipEntrepreneur" onclick="toggleBooleanFilter('entrepreneur')">🚀 Entrepreneurs</button>
+            </div>
+
+            <div class="drawer-footer-bar">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="font-size:11.5px;font-weight:700;color:var(--muted);">Sort:</span>
+                <select id="sortSelect" style="width:auto;padding:6px 10px;font-size:12px;font-weight:700;" onchange="renderDirectory()">
+                  <option value="newest">Recently Added</option>
+                  <option value="name_asc">Name (A → Z)</option>
+                  <option value="batch_desc">Batch (Newest)</option>
+                  <option value="batch_asc">Batch (Oldest)</option>
+                  <option value="company_asc">Company (A → Z)</option>
+                </select>
+              </div>
+              <span id="querySpeedLabel" style="font-size:11px;color:var(--green);font-weight:700;"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="clean-count-bar">
+          <span id="resultCountLabel">Showing 0 members</span>
+          <button type="button" id="seedDemoBtn" class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="seedDemoRecords()">+ Load Sample Alumni</button>
         </div>
 
         <div class="grid" id="directoryList"></div>
       </section>
 
-      <!-- TAB 2: INNOVATION ANALYTICS & INSIGHTS DASHBOARD (SOP PARAMETER 5) -->
+      <!-- TAB 2: INSIGHTS & ANALYTICS -->
       <section id="tab-analytics" class="hidden">
         <div class="banner">
-          <span><strong>MSGI Alumni Intelligence & Placement Analytics</strong></span>
-          <button class="btn-gold" onclick="refreshAll()">↻ Refresh Stats</button>
+          <span><strong>MSGI Alumni Insights & Outcomes</strong></span>
+          <button class="btn-gold" onclick="refreshAll()">↻ Refresh</button>
         </div>
         <div class="grid" id="analyticsGrid"></div>
       </section>
 
-      <!-- TAB 3: CONNECTION & GROUP REQUESTS -->
-      <section id="tab-requests" class="hidden">
-        <div class="banner">
-          <span><strong>Connection & Group Requests</strong></span>
-          <button class="btn-gold" onclick="refreshAll()">↻ Refresh</button>
+      <!-- TAB 3: NETWORK (REQUESTS + 1-TO-1 CHAT + GROUPS) -->
+      <section id="tab-network" class="hidden">
+        <div class="sub-switch-3">
+          <button class="sub-btn active" id="netBtnRequests" onclick="switchNetworkSub('requests')">Requests<span class="badge-dot hidden" id="reqSubBadge">0</span></button>
+          <button class="sub-btn" id="netBtn1to1" onclick="switchNetworkSub('1to1')">1-to-1 Chat</button>
+          <button class="sub-btn" id="netBtnGroup" onclick="switchNetworkSub('group')">Groups</button>
         </div>
-        <div class="grid-single" id="requestsList"></div>
-      </section>
 
-      <!-- TAB 4: 1-TO-1 & GROUP CHATS -->
-      <section id="tab-chat" class="hidden">
-        <div class="chat-layout">
-          <div class="chat-mode-switch">
-            <button class="chat-mode-btn active" id="mode1to1Btn" onclick="switchChatMode('1to1')">1-to-1 Chat</button>
-            <button class="chat-mode-btn" id="modeGroupBtn" onclick="switchChatMode('group')">Groups</button>
-          </div>
+        <div id="subpanel-requests" class="grid-single"></div>
 
-          <div id="panel-1to1" class="chat-layout">
-            <div class="banner" style="margin-bottom:0;">
-              <span><strong>1-to-1 Mentorship Chat</strong> (Unlocked after Accept)</span>
+        <div id="subpanel-1to1" class="chat-layout hidden">
+          <div class="chat-contacts" id="chatContacts"></div>
+          <div class="chat-box">
+            <div class="chat-header">
+              <span id="privateChatTitle">Select a connected member above</span>
+              <button type="button" id="clearPrivateChatBtn" class="btn-danger-sm hidden" onclick="openClearDialog('private')">🗑️ Clear</button>
             </div>
-            <div class="chat-contacts" id="chatContacts"></div>
-            <div class="chat-box">
-              <div class="chat-header">
-                <span id="privateChatTitle">Select an accepted connection above</span>
-                <button type="button" id="clearPrivateChatBtn" class="btn-danger-sm hidden" onclick="openClearDialog('private')">🗑️ Clear Chat</button>
+            <div class="chat-messages" id="chatMessages"></div>
+            <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
+              <input id="chatInput" placeholder="Write a message..." required disabled />
+              <button type="submit" id="chatSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
+            </form>
+          </div>
+        </div>
+
+        <div id="subpanel-group" class="chat-layout hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12.5px;font-weight:700;color:var(--muted);">Your MSGI Groups</span>
+            <button class="btn-gold" onclick="openCreateGroupModal()">+ New Group</button>
+          </div>
+          <div class="chat-contacts" id="groupChips"></div>
+          <div class="chat-box">
+            <div class="chat-header">
+              <div style="min-width:0;flex:1;">
+                <div id="groupChatTitle" style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Select or create a group</div>
+                <div id="groupChatSubtitle" style="font-size:11px;color:#cbd5e1;"></div>
               </div>
-              <div class="chat-messages" id="chatMessages"></div>
-              <form class="chat-compose" onsubmit="sendPrivateMessage(event)">
-                <input id="chatInput" placeholder="Write a 1-to-1 message..." required disabled />
-                <button type="submit" id="chatSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
-              </form>
-            </div>
-          </div>
-
-          <div id="panel-group" class="chat-layout hidden">
-            <div class="banner" style="margin-bottom:0;">
-              <span><strong>MSGI Alumni & Department Groups</strong></span>
-              <button class="btn-gold" onclick="openCreateGroupModal()">+ New Group</button>
-            </div>
-            <div class="chat-contacts" id="groupChips"></div>
-            <div class="chat-box">
-              <div class="chat-header">
-                <div style="min-width:0;flex:1;">
-                  <div id="groupChatTitle" style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Select or create a group</div>
-                  <div id="groupChatSubtitle" style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
-                </div>
-                <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
-                  <button type="button" id="addGroupMemberBtn" class="btn-gold hidden" style="padding:5px 8px;font-size:10.5px;" onclick="openAddMemberModal()">+ Add</button>
-                  <button type="button" id="clearGroupChatBtn" class="btn-danger-sm hidden" onclick="openClearDialog('group')">🗑️ Clear</button>
-                  <button type="button" id="leaveGroupBtn" class="btn-leave-sm hidden" onclick="leaveActiveGroup()">Leave</button>
-                </div>
+              <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+                <button type="button" id="addGroupMemberBtn" class="btn-gold hidden" style="padding:5px 8px;font-size:10.5px;" onclick="openAddMemberModal()">+ Add</button>
+                <button type="button" id="clearGroupChatBtn" class="btn-danger-sm hidden" onclick="openClearDialog('group')">🗑️ Clear</button>
+                <button type="button" id="leaveGroupBtn" class="btn-leave-sm hidden" onclick="leaveActiveGroup()">Leave</button>
               </div>
-              <div class="chat-messages" id="groupMessages"></div>
-              <form class="chat-compose" onsubmit="sendGroupMessage(event)">
-                <input id="groupInput" placeholder="Write a group message..." required disabled />
-                <button type="submit" id="groupSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
-              </form>
+            </div>
+            <div class="chat-messages" id="groupMessages"></div>
+            <form class="chat-compose" onsubmit="sendGroupMessage(event)">
+              <input id="groupInput" placeholder="Write a group message..." required disabled />
+              <button type="submit" id="groupSendBtn" class="btn-gold" style="padding:0 16px;" disabled>Send</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: EXPLORE (GLOBAL MAP + JOBS & PROJECTS) -->
+      <section id="tab-explore" class="hidden">
+        <div class="sub-switch">
+          <button class="sub-btn active" id="expBtnJobs" onclick="switchExploreSub('jobs')">Jobs & Referrals</button>
+          <button class="sub-btn" id="expBtnMap" onclick="switchExploreSub('map')">Global Alumni Map</button>
+        </div>
+
+        <div id="exppanel-jobs">
+          <div class="banner">
+            <span><strong>Referrals, Projects & Updates</strong></span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn-gold" onclick="openModal('jobModal')">+ Post Job</button>
+              <button class="btn-navy" onclick="openModal('collabModal')">+ Project</button>
+              <button class="btn-outline" onclick="openModal('postModal')">+ Update</button>
             </div>
           </div>
+          <div class="grid" id="jobsAndBuildList"></div>
         </div>
-      </section>
 
-      <!-- TAB 5: REAL-TIME GLOBAL MAP -->
-      <section id="tab-map" class="hidden">
-        <div class="banner">
-          <span><strong>Real-Time Global Alumni Map</strong> — Interactive geolocation pins</span>
-          <button class="btn-gold" onclick="refreshAll()">↻ Sync Map</button>
+        <div id="exppanel-map" class="hidden">
+          <div id="worldMap"></div>
         </div>
-        <div id="worldMap"></div>
-      </section>
-
-      <!-- TAB 6: JOBS, REFERRALS & BUILD PROJECTS -->
-      <section id="tab-jobs" class="hidden">
-        <div class="banner">
-          <span><strong>Alumni Referrals, Jobs & Collaboration Projects</strong></span>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn-gold" onclick="openModal('jobModal')">+ Post Job</button>
-            <button class="btn-navy" onclick="openModal('collabModal')">+ Project</button>
-            <button class="btn-outline" onclick="openModal('postModal')">+ Update</button>
-          </div>
-        </div>
-        <div class="grid" id="jobsAndBuildList"></div>
       </section>
     </main>
 
+    <!-- CLEAN 4-TAB BOTTOM BAR -->
     <nav class="bottom-nav">
       <button class="nav-btn active" id="nav-directory" onclick="switchTab('directory')">Directory</button>
-      <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">Analytics</button>
-      <button class="nav-btn" id="nav-requests" onclick="switchTab('requests')">Requests<span class="badge-dot hidden" id="reqBadge">0</span></button>
-      <button class="nav-btn" id="nav-chat" onclick="switchTab('chat')">Chats</button>
-      <button class="nav-btn" id="nav-map" onclick="switchTab('map')">Map</button>
-      <button class="nav-btn" id="nav-jobs" onclick="switchTab('jobs')">Jobs & Hub</button>
+      <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">Insights</button>
+      <button class="nav-btn" id="nav-network" onclick="switchTab('network')">Network<span class="badge-dot hidden" id="reqBadge">0</span></button>
+      <button class="nav-btn" id="nav-explore" onclick="switchTab('explore')">Jobs & Map</button>
     </nav>
   </div>
 
   <!-- MY PROFILE EDIT MODAL -->
   <div class="modal-backdrop" id="myProfileModal">
     <div class="modal">
-      <h2>Edit My MSGI One Profile</h2>
+      <h2>Edit My Profile</h2>
       <form class="form-grid" onsubmit="saveMyProfile(event)">
         <div class="photo-picker-box">
           <div class="photo-preview-circle" id="editPhotoPreview">M1</div>
           <div class="photo-upload-controls">
             <label class="btn-upload-photo">
-              📷 Change / Add Profile Photo
+              📷 Change Profile Photo
               <input type="file" id="editPhotoFile" accept="image/*" class="hidden" onchange="handlePhotoFileSelect(event, 'edit')" />
             </label>
             <button type="button" id="editRemovePhotoBtn" class="btn-remove-photo hidden" onclick="clearSelectedPhoto('edit')">Remove photo</button>
@@ -1278,7 +1288,7 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <div class="row-2">
-          <input id="profBatch" placeholder="Batch / Year (e.g., 2024)" required />
+          <input id="profBatch" placeholder="Batch Year (e.g., 2024)" required />
           <select id="profType">
             <option value="Alumni">Alumni</option>
             <option value="Student">Student</option>
@@ -1286,7 +1296,7 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <div class="row-2">
-          <input id="profDesignation" placeholder="Designation (e.g., Senior Engineer)" required />
+          <input id="profDesignation" placeholder="Role / Designation" required />
           <input id="profCompany" placeholder="Company / Organization" required />
         </div>
 
@@ -1302,32 +1312,28 @@ HTML_APP = """<!DOCTYPE html>
             <option value="Healthcare & Biotech">Healthcare & Biotech</option>
             <option value="Higher Education & Research">Higher Education & Research</option>
           </select>
-          <input id="profCity" list="citySuggestions" placeholder="Current City" required />
+          <input id="profCity" list="citySuggestions" placeholder="City" required />
         </div>
 
-        <input id="profSkills" placeholder="Skills (e.g., Python, Embedded, Cloud, React)" />
-        <input id="profHigherStudies" placeholder="Higher Studies (e.g., M.S. CS at TU Munich / MBA)" />
-        <textarea id="profBio" rows="2" placeholder="About me & career journey"></textarea>
-        <input id="profSocial" placeholder="LinkedIn / GitHub / Portfolio URL" />
+        <input id="profSkills" placeholder="Skills (e.g., Python, Embedded, Cloud)" />
+        <input id="profHigherStudies" placeholder="Higher Studies (Optional)" />
+        <textarea id="profBio" rows="2" placeholder="About me"></textarea>
+        <input id="profSocial" placeholder="LinkedIn / GitHub URL" />
 
         <div class="row-2">
-          <label class="checkbox-row">
-            <input type="checkbox" id="profEntrepreneur" /> Entrepreneur / Founder
-          </label>
-          <label class="checkbox-row">
-            <input type="checkbox" id="profMentor" /> Open to Mentorship
-          </label>
+          <label class="checkbox-row"><input type="checkbox" id="profEntrepreneur" /> Founder</label>
+          <label class="checkbox-row"><input type="checkbox" id="profMentor" /> Open to Mentorship</label>
         </div>
 
         <select id="profVisibility">
-          <option value="connections">Contact Privacy: Show only to Accepted Connections</option>
-          <option value="public">Contact Privacy: Visible to Verified MSGI Members</option>
+          <option value="connections">Privacy: Contact visible to Connections</option>
+          <option value="public">Privacy: Contact visible to MSGI Members</option>
         </select>
 
         <div class="error-msg" id="profError"></div>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('myProfileModal')">Close</button>
-          <button type="submit" class="btn-save">Save Profile ✓</button>
+          <button type="submit" class="btn-save">Save ✓</button>
         </div>
       </form>
     </div>
@@ -1345,7 +1351,6 @@ HTML_APP = """<!DOCTYPE html>
   <div class="modal-backdrop" id="deleteDialogModal">
     <div class="modal" style="max-width:360px;">
       <h2 id="deleteDialogTitle">Delete Message?</h2>
-      <p id="deleteDialogDesc" style="font-size:12.5px;color:var(--muted);margin-bottom:13px;">Choose how you want to delete this message:</p>
       <div class="form-grid">
         <button type="button" class="del-choice-btn" onclick="executeDeleteChoice('me')">Delete for Me</button>
         <button type="button" id="delEveryoneBtn" class="del-choice-btn everyone" onclick="executeDeleteChoice('everyone')">Delete for Everyone</button>
@@ -1359,13 +1364,13 @@ HTML_APP = """<!DOCTYPE html>
     <div class="modal">
       <h2>Create New Group</h2>
       <form class="form-grid" onsubmit="createGroup(event)">
-        <input id="gName" placeholder="Group Name (e.g., MSEC IT Alumni Mentors)" required />
-        <input id="gDesc" placeholder="Group Topic / Purpose" />
+        <input id="gName" placeholder="Group Name" required />
+        <input id="gDesc" placeholder="Topic / Purpose" />
         <div style="font-size:12px;font-weight:700;color:var(--navy);">Invite Connected Members:</div>
         <div class="member-pick-list" id="groupMemberChecklist"></div>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('createGroupModal')">Cancel</button>
-          <button type="submit" class="btn-save">Create & Send Invites</button>
+          <button type="submit" class="btn-save">Create Group</button>
         </div>
       </form>
     </div>
@@ -1379,7 +1384,7 @@ HTML_APP = """<!DOCTYPE html>
         <select id="addMemberSelect" required></select>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('addMemberModal')">Cancel</button>
-          <button type="submit" class="btn-save">Send Group Invite</button>
+          <button type="submit" class="btn-save">Send Invite</button>
         </div>
       </form>
     </div>
@@ -1388,17 +1393,17 @@ HTML_APP = """<!DOCTYPE html>
   <!-- JOB MODAL -->
   <div class="modal-backdrop" id="jobModal">
     <div class="modal">
-      <h2>Post Live Job / Alumni Referral</h2>
+      <h2>Post Job / Alumni Referral</h2>
       <form class="form-grid" onsubmit="saveJob(event)">
-        <input id="jTitle" placeholder="Job Role (e.g., Software Engineer / Intern)" required />
+        <input id="jTitle" placeholder="Job Role" required />
         <input id="jCompany" placeholder="Company Name" required />
-        <input id="jLocation" list="citySuggestions" placeholder="Location (e.g., Chennai, India)" required />
+        <input id="jLocation" list="citySuggestions" placeholder="Location" required />
         <select id="jType">
           <option value="Alumni Referral">Alumni Referral</option>
           <option value="Full-Time">Full-Time</option>
           <option value="Internship">Internship</option>
         </select>
-        <input id="jApply" placeholder="Apply Link or Referral Instructions" required />
+        <input id="jApply" placeholder="Apply Link or Instructions" required />
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('jobModal')">Cancel</button>
           <button type="submit" class="btn-save">Publish Job</button>
@@ -1410,12 +1415,12 @@ HTML_APP = """<!DOCTYPE html>
   <!-- COLLABORATION MODAL -->
   <div class="modal-backdrop" id="collabModal">
     <div class="modal">
-      <h2>Post Industry / Student Project</h2>
+      <h2>Post Project</h2>
       <form class="form-grid" onsubmit="saveCollab(event)">
         <input id="cTitle" placeholder="Project Title" required />
-        <input id="cCat" placeholder="Domain (e.g., Embedded IoT / AI / FinTech)" required />
+        <input id="cCat" placeholder="Domain (e.g., IoT / AI / Web)" required />
         <textarea id="cDesc" rows="3" placeholder="Project details..." required></textarea>
-        <input id="cSkills" placeholder="Skills needed (e.g., Python, C, ESP32)" required />
+        <input id="cSkills" placeholder="Skills needed" required />
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('collabModal')">Cancel</button>
           <button type="submit" class="btn-save">Publish Project</button>
@@ -1427,7 +1432,7 @@ HTML_APP = """<!DOCTYPE html>
   <!-- POST MODAL -->
   <div class="modal-backdrop" id="postModal">
     <div class="modal">
-      <h2>Share Alumni / Campus Update</h2>
+      <h2>Share Update</h2>
       <form class="form-grid" onsubmit="savePost(event)">
         <select id="pBadge">
           <option value="Referral Alert">Referral Alert</option>
@@ -1523,8 +1528,7 @@ HTML_APP = """<!DOCTYPE html>
       const sel = document.getElementById('deptFilter');
       const prev = sel.value;
       const depts = inst ? (INST_DEPARTMENTS[inst] || []) : getAllUniqueDepartments();
-      const topLabel = inst ? `All ${inst} Departments` : 'All Departments';
-      sel.innerHTML = `<option value="">${topLabel}</option>` +
+      sel.innerHTML = `<option value="">${inst ? `All ${inst} Depts` : 'All Departments'}</option>` +
         depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
       sel.value = depts.some(d => d.value === prev) ? prev : '';
     }
@@ -1551,21 +1555,18 @@ HTML_APP = """<!DOCTYPE html>
       const sel = document.getElementById('batchFilter');
       const currentVal = sel.value;
       const mapByCode = new Map();
-
       members.forEach(m => {
         const code = normalizeBatchCode(m.batch);
         if (code && !mapByCode.has(code)) {
-          const label = /^\d{2}$/.test(code) ? `Batch 20${code} ('${code})` : `Batch ${m.batch}`;
+          const label = /^\d{2}$/.test(code) ? `Batch 20${code}` : `Batch ${m.batch}`;
           mapByCode.set(code, label);
         }
       });
-
       const entries = Array.from(mapByCode.entries()).sort((a, b) => b[0].localeCompare(a[0]));
       const newKey = JSON.stringify(entries);
       if (newKey === lastBatchesKey) return;
       lastBatchesKey = newKey;
-
-      sel.innerHTML = `<option value="">All Batch / Years</option>` +
+      sel.innerHTML = `<option value="">All Batches</option>` +
         entries.map(([code, label]) => `<option value="${code}">${label}</option>`).join('');
       sel.value = mapByCode.has(currentVal) ? currentVal : '';
     }
@@ -1582,6 +1583,42 @@ HTML_APP = """<!DOCTYPE html>
       renderDirectory();
     }
 
+    /* PROGRESSIVE DISCLOSURE CONTROLS FOR SEARCH & FILTERS */
+    let filterDrawerOpen = false;
+
+    function expandFilterDrawer() {
+      if (filterDrawerOpen) return;
+      filterDrawerOpen = true;
+      document.getElementById('filterDrawer').classList.remove('hidden');
+      document.getElementById('filterToggleBtn').classList.add('open');
+      document.getElementById('filterArrow').textContent = '▴';
+    }
+
+    function collapseFilterDrawer() {
+      filterDrawerOpen = false;
+      document.getElementById('filterDrawer').classList.add('hidden');
+      document.getElementById('filterToggleBtn').classList.remove('open');
+      document.getElementById('filterArrow').textContent = '▾';
+    }
+
+    function toggleFilterDrawer() {
+      if (filterDrawerOpen) collapseFilterDrawer();
+      else expandFilterDrawer();
+    }
+
+    function onSearchInput() {
+      const val = document.getElementById('searchInput').value;
+      document.getElementById('clearSearchBtn').style.display = val ? 'inline-block' : 'none';
+      expandFilterDrawer();
+      renderDirectory();
+    }
+
+    function clearSearchText() {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('clearSearchBtn').style.display = 'none';
+      renderDirectory();
+    }
+
     let selectedProvider = 'Gmail';
     let currentUser = null;
     let members = [];
@@ -1595,7 +1632,8 @@ HTML_APP = """<!DOCTYPE html>
     let posts = [];
     let activePeerId = 0;
     let activeGroupId = 0;
-    let chatMode = '1to1';
+    let networkSub = 'requests';
+    let exploreSub = 'jobs';
     let map = null;
     let markersLayer = null;
     let deleteTarget = null;
@@ -1604,7 +1642,6 @@ HTML_APP = """<!DOCTYPE html>
     let regPhotoDataUrl = '';
     let editPhotoDataUrl = '';
 
-    // SOP FILTER STATE
     let filterLogic = 'AND';
     let boolFilters = {
       alumniOnly: false,
@@ -1634,6 +1671,7 @@ HTML_APP = """<!DOCTYPE html>
 
     function resetAllFilters() {
       document.getElementById('searchInput').value = '';
+      document.getElementById('clearSearchBtn').style.display = 'none';
       document.getElementById('instFilter').value = '';
       updateFilterDepartments();
       document.getElementById('batchFilter').value = '';
@@ -1650,7 +1688,7 @@ HTML_APP = """<!DOCTYPE html>
     }
 
     function clearSingleFilter(type) {
-      if (type === 'search') document.getElementById('searchInput').value = '';
+      if (type === 'search') clearSearchText();
       if (type === 'inst') { document.getElementById('instFilter').value = ''; updateFilterDepartments(); }
       if (type === 'dept') document.getElementById('deptFilter').value = '';
       if (type === 'batch') document.getElementById('batchFilter').value = '';
@@ -1760,7 +1798,6 @@ HTML_APP = """<!DOCTYPE html>
       if (!currentUser) return;
       const err = document.getElementById('profError');
       err.style.display = 'none';
-
       const desig = document.getElementById('profDesignation').value.trim();
       const comp = document.getElementById('profCompany').value.trim();
 
@@ -1820,51 +1857,28 @@ HTML_APP = """<!DOCTYPE html>
         <div class="profile-hero-card">
           <div class="profile-big-avatar">${renderAvatarInner(m)}</div>
           <div style="font-size:18px;font-weight:800;color:var(--navy);">${m.name}</div>
-          <div style="font-size:12.5px;font-weight:700;color:var(--gold-dark);margin-top:2px;">${m.institution} • ${m.member_type}</div>
-          <div class="badge-strip" style="justify-content:center;">
-            <span class="mini-tag verified">✓ ${m.auth_provider} Verified</span>
-            <span class="mini-tag">${m.industry_domain}</span>
-            ${m.is_entrepreneur ? '<span class="mini-tag founder">🚀 Entrepreneur / Founder</span>' : ''}
-          </div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--gold-dark);margin-top:2px;">${m.institution} • ${m.member_type} • ${m.industry_domain}</div>
         </div>
         <div class="profile-detail-list">
           <div class="profile-detail-row">
-            <div class="profile-detail-label">Designation & Company</div>
+            <div class="profile-detail-label">Role & Company</div>
             <div class="profile-detail-val">${m.designation} • ${m.company}</div>
           </div>
           <div class="profile-detail-row">
-            <div class="profile-detail-label">Institution & Department</div>
+            <div class="profile-detail-label">Department & Batch</div>
             <div class="profile-detail-val">${deptFull} (${yearText})</div>
           </div>
           <div class="profile-detail-row">
             <div class="profile-detail-label">Location</div>
             <div class="profile-detail-val">${m.city}</div>
           </div>
-          ${m.higher_studies ? `
+          ${m.higher_studies ? `<div class="profile-detail-row"><div class="profile-detail-label">Higher Studies</div><div class="profile-detail-val">${m.higher_studies}</div></div>` : ''}
+          ${m.skills ? `<div class="profile-detail-row"><div class="profile-detail-label">Skills</div><div class="profile-detail-val">${m.skills}</div></div>` : ''}
           <div class="profile-detail-row">
-            <div class="profile-detail-label">Higher Studies</div>
-            <div class="profile-detail-val">${m.higher_studies}</div>
-          </div>` : ''}
-          ${m.skills ? `
-          <div class="profile-detail-row">
-            <div class="profile-detail-label">Skills & Expertise</div>
-            <div class="profile-detail-val">${m.skills}</div>
-          </div>` : ''}
-          <div class="profile-detail-row">
-            <div class="profile-detail-label">Contact & Privacy Status</div>
-            <div class="profile-detail-val">${canSeeContact ? m.public_contact : '🔒 Protected (Accept connection request to unlock)'}</div>
+            <div class="profile-detail-label">Contact Privacy</div>
+            <div class="profile-detail-val">${canSeeContact ? m.public_contact : '🔒 Protected (Connect to view)'}</div>
           </div>
-          ${m.bio ? `
-          <div class="profile-detail-row">
-            <div class="profile-detail-label">About / Journey</div>
-            <div class="profile-detail-val" style="font-weight:500;">${m.bio}</div>
-          </div>` : ''}
-          <div class="profile-detail-row">
-            <div class="profile-detail-label">Mentorship & Referrals</div>
-            <div class="profile-detail-val" style="color:${m.mentor_available ? 'var(--green)' : 'var(--muted)'};">
-              ${m.mentor_available ? '✓ Open for Mentorship & Referrals' : 'Verified Network Member'}
-            </div>
-          </div>
+          ${m.bio ? `<div class="profile-detail-row"><div class="profile-detail-label">About</div><div class="profile-detail-val" style="font-weight:500;">${m.bio}</div></div>` : ''}
         </div>
       `;
 
@@ -2002,7 +2016,7 @@ HTML_APP = """<!DOCTYPE html>
           city: document.getElementById('regCity').value,
           mentor_available: document.getElementById('regMentor').checked,
           contact_visibility: document.getElementById('regVisibility').value,
-          privacy_consent: document.getElementById('regConsent').checked,
+          privacy_consent: true,
           skills: document.getElementById('regSkills').value,
           photo_url: regPhotoDataUrl
         })
@@ -2023,16 +2037,13 @@ HTML_APP = """<!DOCTYPE html>
       const res = await fetch('/api/seed-demo', { method: 'POST' });
       const data = await res.json();
       await refreshAll();
-      alert(`Loaded ${data.inserted} verified MSGI alumni records for filtering & analytics demonstration!`);
+      alert(`Loaded ${data.inserted} sample MSGI alumni profiles!`);
     }
 
     function updateLoggedUserHeader() {
       if (!currentUser) return;
-      document.getElementById('loggedUserName').textContent = `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`;
-      document.getElementById('loggedUserSub').textContent = `${currentUser.designation} • ${currentUser.company} • ${currentUser.city}`;
-      document.getElementById('loggedUserBadge').textContent = `✓ ${currentUser.auth_provider} Verified`;
+      document.getElementById('headerUserSubtitle').textContent = `${currentUser.name} • ${currentUser.institution} ${currentUser.batch}`;
       document.getElementById('topProfileAvatar').innerHTML = renderAvatarInner(currentUser);
-      document.getElementById('bannerUserAvatar').innerHTML = renderAvatarInner(currentUser);
     }
 
     function enterApp() {
@@ -2056,26 +2067,37 @@ HTML_APP = """<!DOCTYPE html>
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
     function switchTab(tab) {
-      ['directory', 'analytics', 'requests', 'chat', 'map', 'jobs'].forEach(t => {
+      ['directory', 'analytics', 'network', 'explore'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
         document.getElementById('nav-' + t).classList.toggle('active', t === tab);
       });
-      if (tab === 'map') initOrUpdateMap();
       if (tab === 'analytics') renderAnalytics();
-      if (tab === 'chat') {
-        if (chatMode === '1to1') loadPrivateMessages();
-        else loadGroupMessages();
+      if (tab === 'network') {
+        if (networkSub === '1to1') loadPrivateMessages();
+        else if (networkSub === 'group') loadGroupMessages();
       }
+      if (tab === 'explore' && exploreSub === 'map') initOrUpdateMap();
     }
 
-    function switchChatMode(mode) {
-      chatMode = mode;
-      document.getElementById('mode1to1Btn').classList.toggle('active', mode === '1to1');
-      document.getElementById('modeGroupBtn').classList.toggle('active', mode === 'group');
-      document.getElementById('panel-1to1').classList.toggle('hidden', mode !== '1to1');
-      document.getElementById('panel-group').classList.toggle('hidden', mode !== 'group');
-      if (mode === '1to1') loadPrivateMessages();
-      else loadGroupMessages();
+    function switchNetworkSub(sub) {
+      networkSub = sub;
+      document.getElementById('netBtnRequests').classList.toggle('active', sub === 'requests');
+      document.getElementById('netBtn1to1').classList.toggle('active', sub === '1to1');
+      document.getElementById('netBtnGroup').classList.toggle('active', sub === 'group');
+      document.getElementById('subpanel-requests').classList.toggle('hidden', sub !== 'requests');
+      document.getElementById('subpanel-1to1').classList.toggle('hidden', sub !== '1to1');
+      document.getElementById('subpanel-group').classList.toggle('hidden', sub !== 'group');
+      if (sub === '1to1') loadPrivateMessages();
+      if (sub === 'group') loadGroupMessages();
+    }
+
+    function switchExploreSub(sub) {
+      exploreSub = sub;
+      document.getElementById('expBtnJobs').classList.toggle('active', sub === 'jobs');
+      document.getElementById('expBtnMap').classList.toggle('active', sub === 'map');
+      document.getElementById('exppanel-jobs').classList.toggle('hidden', sub !== 'jobs');
+      document.getElementById('exppanel-map').classList.toggle('hidden', sub !== 'map');
+      if (sub === 'map') initOrUpdateMap();
     }
 
     function initials(name) {
@@ -2133,32 +2155,32 @@ HTML_APP = """<!DOCTYPE html>
 
     function openPrivateChatWith(peerId) {
       activePeerId = peerId;
-      switchTab('chat');
-      switchChatMode('1to1');
+      switchTab('network');
+      switchNetworkSub('1to1');
     }
 
     function renderActionButton(m) {
       if (!currentUser) return '';
       if (m.id === currentUser.id) {
-        return `<button class="connect-btn" style="background:var(--gold);color:var(--navy);" onclick="openMyProfileModal()">Edit Profile ✎</button>`;
+        return `<button class="connect-btn" style="background:var(--gold);color:var(--navy);" onclick="openMyProfileModal()">Edit ✎</button>`;
       }
       const conn = getConnectionStatus(m.id);
       if (conn.status === 'none' || conn.status === 'declined') {
-        return `<button class="connect-btn" onclick="sendConnectRequest(${m.id})">Connect →</button>`;
+        return `<button class="connect-btn" onclick="sendConnectRequest(${m.id})">Connect</button>`;
       }
       if (conn.status === 'pending' && !conn.incoming) {
-        return `<button class="connect-btn pending" disabled>Request Sent ⏳</button>`;
+        return `<button class="connect-btn pending" disabled>Sent ⏳</button>`;
       }
       if (conn.status === 'pending' && conn.incoming) {
         return `<button class="btn-accept" onclick="respondConnection(${conn.id}, 'accept')">Accept ✓</button>`;
       }
       if (conn.status === 'accepted') {
-        return `<button class="connect-btn accepted" onclick="openPrivateChatWith(${m.id})">1-to-1 Chat 💬</button>`;
+        return `<button class="connect-btn accepted" onclick="openPrivateChatWith(${m.id})">Chat 💬</button>`;
       }
       return '';
     }
 
-    /* SOP PARAMETER 1 & 2: MULTI-CRITERIA AND/OR FILTERING, SORTING & PERFORMANCE TIMER */
+    /* CLEAN DIRECTORY RENDERER */
     function renderDirectory() {
       const t0 = performance.now();
       const q = document.getElementById('searchInput').value.trim().toLowerCase();
@@ -2172,38 +2194,50 @@ HTML_APP = """<!DOCTYPE html>
       const skillVal = document.getElementById('skillFilter').value.trim().toLowerCase();
       const sortMode = document.getElementById('sortSelect').value;
 
-      // Build active filter chips for clarity
       const chips = [];
-      if (q) chips.push({ key: 'search', label: `Keyword: "${q}"` });
-      if (inst) chips.push({ key: 'inst', label: `Institution: ${inst}` });
-      if (dept) chips.push({ key: 'dept', label: `Dept: ${dept}` });
-      if (batchVal) chips.push({ key: 'batch', label: `Batch: '${batchVal}` });
-      if (cityVal) chips.push({ key: 'city', label: `Location: ${cityVal}` });
-      if (companyVal) chips.push({ key: 'company', label: `Company: ${companyVal}` });
-      if (desigVal) chips.push({ key: 'designation', label: `Role: ${desigVal}` });
-      if (domainVal) chips.push({ key: 'domain', label: `Domain: ${domainVal}` });
-      if (skillVal) chips.push({ key: 'skill', label: `Skill: ${skillVal}` });
-      if (boolFilters.alumniOnly) chips.push({ key: 'alumniOnly', label: 'Alumni Only' });
-      if (boolFilters.mentor) chips.push({ key: 'mentor', label: 'Mentorship Available' });
+      if (q) chips.push({ key: 'search', label: `"${q}"` });
+      if (inst) chips.push({ key: 'inst', label: inst });
+      if (dept) chips.push({ key: 'dept', label: dept });
+      if (batchVal) chips.push({ key: 'batch', label: `20${batchVal}` });
+      if (cityVal) chips.push({ key: 'city', label: cityVal });
+      if (companyVal) chips.push({ key: 'company', label: companyVal });
+      if (desigVal) chips.push({ key: 'designation', label: desigVal });
+      if (domainVal) chips.push({ key: 'domain', label: domainVal });
+      if (skillVal) chips.push({ key: 'skill', label: skillVal });
+      if (boolFilters.alumniOnly) chips.push({ key: 'alumniOnly', label: 'Alumni' });
+      if (boolFilters.mentor) chips.push({ key: 'mentor', label: 'Mentors' });
       if (boolFilters.higherStudies) chips.push({ key: 'higherStudies', label: 'Higher Studies' });
       if (boolFilters.entrepreneur) chips.push({ key: 'entrepreneur', label: 'Entrepreneurs' });
+
+      // Update Filter Button Badge
+      const nonSearchCount = chips.filter(c => c.key !== 'search').length;
+      const badgeEl = document.getElementById('activeFilterBadge');
+      const toggleBtn = document.getElementById('filterToggleBtn');
+      if (nonSearchCount > 0) {
+        badgeEl.textContent = nonSearchCount;
+        badgeEl.classList.remove('hidden');
+        toggleBtn.classList.add('has-filters');
+      } else {
+        badgeEl.classList.add('hidden');
+        toggleBtn.classList.remove('has-filters');
+      }
 
       const chipsEl = document.getElementById('activeFilterChips');
       if (chips.length > 0) {
         chipsEl.classList.remove('hidden');
-        chipsEl.innerHTML = `<span style="font-size:11px;font-weight:800;color:var(--muted);">Active (${filterLogic}):</span>` +
-          chips.map(c => `<span class="active-filter-chip">${c.label} <button onclick="clearSingleFilter('${c.key}')">✕</button></span>`).join('');
+        chipsEl.innerHTML = chips.map(c =>
+          `<span class="active-filter-chip">${c.label} <button onclick="clearSingleFilter('${c.key}')">✕</button></span>`
+        ).join('');
       } else {
         chipsEl.classList.add('hidden');
       }
 
       const filtered = members.filter(m => {
         const checks = [];
-
         if (q) {
           const hay = [
             m.name, m.institution, m.department, m.batch, m.company, m.designation,
-            m.role_org, m.industry_domain, m.city, m.skills, m.higher_studies, m.bio
+            m.role_org, m.industry_domain, m.city, m.skills, m.higher_studies
           ].join(' ').toLowerCase();
           checks.push(hay.includes(q));
         }
@@ -2224,7 +2258,6 @@ HTML_APP = """<!DOCTYPE html>
         return filterLogic === 'AND' ? checks.every(Boolean) : checks.some(Boolean);
       });
 
-      // Sorting
       filtered.sort((a, b) => {
         if (sortMode === 'name_asc') return a.name.localeCompare(b.name);
         if (sortMode === 'batch_desc') return normalizeBatchFullYear(b.batch) - normalizeBatchFullYear(a.batch);
@@ -2234,57 +2267,46 @@ HTML_APP = """<!DOCTYPE html>
       });
 
       const elapsed = Math.max(0.1, (performance.now() - t0)).toFixed(1);
-      document.getElementById('resultCountLabel').textContent = `Showing ${filtered.length} of ${members.length} verified records`;
-      document.getElementById('querySpeedLabel').textContent = `⚡ Filtered in ${elapsed} ms`;
+      document.getElementById('resultCountLabel').textContent = `${filtered.length} of ${members.length} members`;
+      document.getElementById('querySpeedLabel').textContent = `⚡ ${elapsed} ms`;
+      document.getElementById('seedDemoBtn').classList.toggle('hidden', members.length >= 15);
 
       const list = document.getElementById('directoryList');
-      list.innerHTML = filtered.length ? filtered.map(m => {
-        const skillTags = (m.skills || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 3);
-        return `
+      list.innerHTML = filtered.length ? filtered.map(m => `
         <div class="card">
           <div>
             <div class="card-top">
               <div class="avatar" onclick="openMemberProfile(${m.id})">${renderAvatarInner(m)}</div>
               <div class="member-info">
                 <div class="member-name" onclick="openMemberProfile(${m.id})">${m.name}</div>
-                <div class="member-sub">${m.institution} • ${m.department} • Batch ${m.batch}</div>
+                <div class="member-sub">${m.institution} • ${m.department} '${normalizeBatchCode(m.batch)}</div>
               </div>
               <span class="role-pill ${m.member_type.toLowerCase() === 'alumni' ? 'alumni' : ''}">${m.member_type}</span>
             </div>
 
-            <div class="badge-strip">
-              <span class="mini-tag verified">✓ ${m.auth_provider}</span>
-              <span class="mini-tag">${m.industry_domain}</span>
-              ${m.is_entrepreneur ? '<span class="mini-tag founder">🚀 Founder</span>' : ''}
-              ${m.higher_studies ? `<span class="mini-tag studies">📚 ${m.higher_studies}</span>` : ''}
-            </div>
-
             <div class="meta">
-              <div><strong>Designation:</strong> ${m.designation}</div>
-              <div><strong>Company:</strong> ${m.company}</div>
-              <div><strong>Location:</strong> ${m.city}</div>
-              ${skillTags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">${skillTags.map(s => `<span class="mini-tag skill">${s}</span>`).join('')}</div>` : ''}
+              <div><strong>${m.designation}</strong> • ${m.company}</div>
+              <div>📍 ${m.city}</div>
+              ${m.skills ? `<div style="font-size:12px;color:#475569;">Skills: ${m.skills}</div>` : ''}
             </div>
           </div>
 
           <div class="card-footer">
             <span class="${m.mentor_available ? 'mentor-tag' : ''}" style="cursor:pointer;" onclick="openMemberProfile(${m.id})">
-              ${m.mentor_available ? '✓ Mentor Available' : 'View Full Profile →'}
+              ${m.mentor_available ? '✓ Mentor' : 'Details →'}
             </span>
             ${renderActionButton(m)}
           </div>
         </div>
-      `;
-      }).join('') : `
+      `).join('') : `
         <div class="card" style="grid-column:1/-1;text-align:center;padding:28px;">
-          <div style="font-size:15px;font-weight:800;color:var(--navy);margin-bottom:6px;">No alumni records match your current ${filterLogic} filter criteria</div>
-          <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">Try switching to <strong>Match ANY (OR)</strong> mode or reset filters to view all members.</div>
-          <button type="button" class="btn-gold" onclick="resetAllFilters()">↺ Reset All Filters</button>
+          <div style="font-size:15px;font-weight:800;color:var(--navy);margin-bottom:6px;">No matching alumni found</div>
+          <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">Try clearing a filter or switching to Match ANY (OR) mode.</div>
+          <button type="button" class="btn-gold" onclick="resetAllFilters()">↺ Reset Filters</button>
         </div>
       `;
     }
 
-    /* SOP PARAMETER 5: REAL-TIME ANALYTICS DASHBOARD */
     function renderAnalytics() {
       const grid = document.getElementById('analyticsGrid');
       const total = Math.max(1, members.length);
@@ -2323,32 +2345,30 @@ HTML_APP = """<!DOCTYPE html>
       });
 
       const alumniCount = members.filter(m => m.member_type === 'Alumni').length;
-      const studentCount = members.filter(m => m.member_type === 'Student').length;
       const mentorCount = members.filter(m => m.mentor_available).length;
       const founderCount = members.filter(m => m.is_entrepreneur).length;
       const higherEdCount = members.filter(m => (m.higher_studies || '').trim()).length;
 
       const summaryCard = `
         <div class="card">
-          <div style="font-size:14.5px;font-weight:800;color:var(--navy);margin-bottom:10px;">MSGI Outcome & Engagement Metrics</div>
+          <div style="font-size:14.5px;font-weight:800;color:var(--navy);margin-bottom:10px;">Network Highlights</div>
           <div class="profile-detail-list">
-            <div class="profile-detail-row"><div class="profile-detail-label">Alumni vs. Current Students</div><div class="profile-detail-val">${alumniCount} Alumni • ${studentCount} Students</div></div>
-            <div class="profile-detail-row"><div class="profile-detail-label">Active Alumni Mentors</div><div class="profile-detail-val" style="color:var(--green);">${mentorCount} Verified Mentors Ready</div></div>
-            <div class="profile-detail-row"><div class="profile-detail-label">Entrepreneurs & Startup Founders</div><div class="profile-detail-val" style="color:var(--purple);">${founderCount} Founders</div></div>
-            <div class="profile-detail-row"><div class="profile-detail-label">Higher Studies (MS / MBA / PhD)</div><div class="profile-detail-val" style="color:var(--blue);">${higherEdCount} Scholars</div></div>
+            <div class="profile-detail-row"><div class="profile-detail-label">Total Verified Members</div><div class="profile-detail-val">${members.length} (${alumniCount} Alumni)</div></div>
+            <div class="profile-detail-row"><div class="profile-detail-label">Active Alumni Mentors</div><div class="profile-detail-val" style="color:var(--green);">${mentorCount} Ready to Mentor</div></div>
+            <div class="profile-detail-row"><div class="profile-detail-label">Founders & Higher Studies</div><div class="profile-detail-val" style="color:var(--purple);">${founderCount} Founders • ${higherEdCount} Scholars</div></div>
           </div>
         </div>`;
 
       grid.innerHTML =
         summaryCard +
-        buildBarCard('Institution Distribution (MSEC • MSSM • MCW • IIET)', byInst) +
-        buildBarCard('Industry Domain Breakdown', byDomain) +
-        buildBarCard('Top Hiring Companies & Organizations', byCompany) +
-        buildBarCard('Top Global Alumni Locations', byCity);
+        buildBarCard('By Institution', byInst) +
+        buildBarCard('By Industry Domain', byDomain) +
+        buildBarCard('Top Hiring Companies', byCompany) +
+        buildBarCard('Top Locations', byCity);
     }
 
     function renderRequests() {
-      const list = document.getElementById('requestsList');
+      const list = document.getElementById('subpanel-requests');
       if (!currentUser) return;
 
       const incoming = connections.filter(c => c.receiver_id === currentUser.id && c.status === 'pending');
@@ -2358,43 +2378,36 @@ HTML_APP = """<!DOCTYPE html>
       );
 
       const totalIncomingCount = incoming.length + groupInvites.length;
-      const badge = document.getElementById('reqBadge');
-      if (totalIncomingCount > 0) {
-        badge.textContent = totalIncomingCount;
-        badge.classList.remove('hidden');
-      } else {
-        badge.classList.add('hidden');
-      }
+      ['reqBadge', 'reqSubBadge'].forEach(id => {
+        const el = document.getElementById(id);
+        if (totalIncomingCount > 0) {
+          el.textContent = totalIncomingCount;
+          el.classList.remove('hidden');
+        } else {
+          el.classList.add('hidden');
+        }
+      });
 
       let html = '';
 
       if (groupInvites.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);">Group Invitations (${groupInvites.length})</div>`;
-        html += groupInvites.map(inv => {
-          const inviter = members.find(m => m.id === (inv.invited_by || inv.created_by));
-          return `
-            <div class="card">
-              <div class="card-top">
-                <div class="avatar" style="background:var(--gold);color:var(--navy);">👥</div>
-                <div class="member-info">
-                  <div class="member-name">${inv.group_name}</div>
-                  <div class="member-sub">Invited by ${inviter ? inviter.name : 'MSGI Member'}</div>
-                </div>
-                <span class="role-pill">Group Invite</span>
+        html += groupInvites.map(inv => `
+          <div class="card">
+            <div class="card-top">
+              <div class="avatar" style="background:var(--gold);color:var(--navy);">👥</div>
+              <div class="member-info">
+                <div class="member-name">${inv.group_name}</div>
+                <div class="member-sub">Group Invitation</div>
               </div>
-              <div class="card-footer">
-                <span>${inv.description || 'MSGI Group'}</span>
-                <div style="display:flex;gap:6px;">
-                  <button class="btn-accept" onclick="respondGroupInvite(${inv.invite_id}, 'accept')">✓ Accept</button>
-                  <button class="btn-decline" onclick="respondGroupInvite(${inv.invite_id}, 'decline')">✕ Reject</button>
-                </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn-accept" onclick="respondGroupInvite(${inv.invite_id}, 'accept')">Accept</button>
+                <button class="btn-decline" onclick="respondGroupInvite(${inv.invite_id}, 'decline')">✕</button>
               </div>
-            </div>`;
-        }).join('');
+            </div>
+          </div>`).join('');
       }
 
       if (incoming.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);">Incoming Connection Requests (${incoming.length})</div>`;
         html += incoming.map(c => {
           const sender = members.find(m => m.id === c.sender_id);
           if (!sender) return '';
@@ -2404,14 +2417,11 @@ HTML_APP = """<!DOCTYPE html>
                 <div class="avatar" onclick="openMemberProfile(${sender.id})">${renderAvatarInner(sender)}</div>
                 <div class="member-info">
                   <div class="member-name" onclick="openMemberProfile(${sender.id})">${sender.name}</div>
-                  <div class="member-sub">${sender.institution} • ${sender.department} ${sender.batch} • ${sender.company}</div>
+                  <div class="member-sub">${sender.institution} • ${sender.company}</div>
                 </div>
-              </div>
-              <div class="card-footer">
-                <span>Wants to connect & share contact</span>
                 <div style="display:flex;gap:6px;">
-                  <button class="btn-accept" onclick="respondConnection(${c.id}, 'accept')">✓ Accept</button>
-                  <button class="btn-decline" onclick="respondConnection(${c.id}, 'decline')">✕ Reject</button>
+                  <button class="btn-accept" onclick="respondConnection(${c.id}, 'accept')">Accept</button>
+                  <button class="btn-decline" onclick="respondConnection(${c.id}, 'decline')">✕</button>
                 </div>
               </div>
             </div>`;
@@ -2419,7 +2429,6 @@ HTML_APP = """<!DOCTYPE html>
       }
 
       if (accepted.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--green);">Accepted Connections (${accepted.length})</div>`;
         html += accepted.map(c => {
           const peerId = c.sender_id === currentUser.id ? c.receiver_id : c.sender_id;
           const peer = members.find(m => m.id === peerId);
@@ -2432,14 +2441,13 @@ HTML_APP = """<!DOCTYPE html>
                   <div class="member-name" onclick="openMemberProfile(${peer.id})">${peer.name}</div>
                   <div class="member-sub">${peer.designation} • ${peer.company}</div>
                 </div>
-                <button class="connect-btn accepted" onclick="openPrivateChatWith(${peer.id})">1-to-1 Chat 💬</button>
+                <button class="connect-btn accepted" onclick="openPrivateChatWith(${peer.id})">Chat 💬</button>
               </div>
             </div>`;
         }).join('');
       }
 
       if (outgoing.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--muted);">Sent Requests (${outgoing.length})</div>`;
         html += outgoing.map(c => {
           const rec = members.find(m => m.id === c.receiver_id);
           if (!rec) return '';
@@ -2451,13 +2459,13 @@ HTML_APP = """<!DOCTYPE html>
                   <div class="member-name">${rec.name}</div>
                   <div class="member-sub">${rec.institution} • ${rec.company}</div>
                 </div>
-                <span class="role-pill">Pending ⏳</span>
+                <span class="role-pill">Sent ⏳</span>
               </div>
             </div>`;
         }).join('');
       }
 
-      list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No pending requests yet. Filter alumni in <strong>Directory</strong> and click <strong>Connect →</strong>!</div>`;
+      list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No requests or connections yet. Tap <strong>Connect</strong> on any member in Directory!</div>`;
     }
 
     function openMsgDeleteDialog(kind, msgId, isSenderOrAdmin) {
@@ -2471,7 +2479,7 @@ HTML_APP = """<!DOCTYPE html>
       const grp = scope === 'group' ? myGroups.find(g => g.id === activeGroupId) : null;
       const canEveryone = scope === 'private' ? true : (grp && grp.created_by === currentUser.id);
       deleteTarget = { kind: scope === 'private' ? 'private_clear' : 'group_clear', id: null, canEveryone };
-      document.getElementById('deleteDialogTitle').textContent = scope === 'private' ? 'Clear 1-to-1 Chat?' : 'Clear Group Chat?';
+      document.getElementById('deleteDialogTitle').textContent = 'Clear Chat?';
       document.getElementById('delEveryoneBtn').classList.toggle('hidden', !canEveryone);
       openModal('deleteDialogModal');
     }
@@ -2500,8 +2508,8 @@ HTML_APP = """<!DOCTYPE html>
       if (!currentUser) return;
       const peers = getConnectedPeers();
       if (peers.length === 0) {
-        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No accepted connections yet. Connect with an alumni mentor in Directory first.</div>`;
-        document.getElementById('privateChatTitle').textContent = 'Locked until connection is accepted';
+        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">Accept a connection request first to chat 1-to-1.</div>`;
+        document.getElementById('privateChatTitle').textContent = 'No connected peers yet';
         document.getElementById('clearPrivateChatBtn').classList.add('hidden');
         document.getElementById('chatInput').disabled = true;
         document.getElementById('chatSendBtn').disabled = true;
@@ -2516,7 +2524,7 @@ HTML_APP = """<!DOCTYPE html>
 
       const activePeer = peers.find(p => p.id === activePeerId);
       if (activePeer) {
-        document.getElementById('privateChatTitle').innerHTML = `<span style="cursor:pointer;text-decoration:underline;" onclick="openMemberProfile(${activePeer.id})">1-to-1 Chat with ${activePeer.name}</span>`;
+        document.getElementById('privateChatTitle').innerHTML = `<span style="cursor:pointer;text-decoration:underline;" onclick="openMemberProfile(${activePeer.id})">${activePeer.name}</span>`;
         document.getElementById('clearPrivateChatBtn').classList.remove('hidden');
         document.getElementById('chatInput').disabled = false;
         document.getElementById('chatSendBtn').disabled = false;
@@ -2527,23 +2535,22 @@ HTML_APP = """<!DOCTYPE html>
       renderChatContacts();
       const box = document.getElementById('chatMessages');
       if (!currentUser || !activePeerId) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Accept a connection request to start 1-to-1 mentorship messaging.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Connect with an alumni member to start messaging.</div>`;
         return;
       }
       const res = await fetch(`/api/private-messages?user_id=${currentUser.id}&peer_id=${activePeerId}`);
       if (!res.ok) return;
       privateMessages = await res.json();
       if (privateMessages.length === 0) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Connected! Start your mentorship conversation below.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Say hello below!</div>`;
         return;
       }
       box.innerHTML = privateMessages.map(msg => {
         const isMine = msg.sender_id === currentUser.id;
         const senderObj = members.find(m => m.id === msg.sender_id);
-        const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
         return `
           <div class="msg-bubble ${isMine ? 'mine' : ''}">
-            <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span><button type="button" class="msg-del-btn" onclick="openMsgDeleteDialog('private_msg', ${msg.id}, ${isMine})">🗑️</button></div>
+            <div class="msg-meta"><span>${isMine ? 'You' : (senderObj ? senderObj.name : 'Member')} • ${msg.created_at}</span><button type="button" class="msg-del-btn" onclick="openMsgDeleteDialog('private_msg', ${msg.id}, ${isMine})">🗑️</button></div>
             <div>${msg.text}</div>
           </div>`;
       }).join('');
@@ -2567,8 +2574,8 @@ HTML_APP = """<!DOCTYPE html>
       const peers = getConnectedPeers();
       const list = document.getElementById('groupMemberChecklist');
       list.innerHTML = peers.length ? peers.map(p => `
-        <label class="member-pick-item"><input type="checkbox" value="${p.id}" /><span>${p.name} (${p.institution} ${p.batch})</span></label>
-      `).join('') : `<div style="font-size:12px;color:var(--muted);">Create the group now and invite members anytime.</div>`;
+        <label class="member-pick-item"><input type="checkbox" value="${p.id}" /><span>${p.name}</span></label>
+      `).join('') : `<div style="font-size:12px;color:var(--muted);">Create the group now and invite peers later.</div>`;
       openModal('createGroupModal');
     }
 
@@ -2589,7 +2596,7 @@ HTML_APP = """<!DOCTYPE html>
       e.target.reset();
       closeModal('createGroupModal');
       await refreshAll();
-      switchChatMode('group');
+      switchNetworkSub('group');
     }
 
     function openAddMemberModal() {
@@ -2598,8 +2605,8 @@ HTML_APP = """<!DOCTYPE html>
       const existingIds = [...(grp.member_ids || []), ...(grp.pending_member_ids || [])];
       const available = getConnectedPeers().filter(p => !existingIds.includes(p.id));
       document.getElementById('addMemberSelect').innerHTML = available.length
-        ? available.map(p => `<option value="${p.id}">${p.name} (${p.institution} ${p.batch})</option>`).join('')
-        : `<option value="">All connected peers are already in this group</option>`;
+        ? available.map(p => `<option value="${p.id}">${p.name}</option>`).join('')
+        : `<option value="">All connected peers are already invited</option>`;
       openModal('addMemberModal');
     }
 
@@ -2634,7 +2641,7 @@ HTML_APP = """<!DOCTYPE html>
     function renderGroupChips() {
       const bar = document.getElementById('groupChips');
       if (myGroups.length === 0) {
-        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No active groups yet. Click <strong>+ New Group</strong> to create one.</div>`;
+        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No groups yet. Tap <strong>+ New Group</strong> above.</div>`;
         document.getElementById('groupChatTitle').textContent = 'No Group Selected';
         document.getElementById('groupChatSubtitle').textContent = '';
         ['addGroupMemberBtn', 'clearGroupChatBtn', 'leaveGroupBtn'].forEach(id => document.getElementById(id).classList.add('hidden'));
@@ -2675,7 +2682,7 @@ HTML_APP = """<!DOCTYPE html>
             <div class="msg-meta"><span>${isMine ? 'You' : (senderObj ? senderObj.name : 'Member')} • ${msg.created_at}</span><button type="button" class="msg-del-btn" onclick="openMsgDeleteDialog('group_msg', ${msg.id}, ${isMine || isCreator})">🗑️</button></div>
             <div>${msg.text}</div>
           </div>`;
-      }).join('') : `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Start the group discussion below.</div>`;
+      }).join('') : `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Start the discussion below.</div>`;
       box.scrollTop = box.scrollHeight;
     }
 
@@ -2716,7 +2723,7 @@ HTML_APP = """<!DOCTYPE html>
             <div>
               <span class="role-pill">Project • ${c.institution}</span>
               <div class="member-name" style="margin-top:6px;">${c.title}</div>
-              <div class="member-sub">Led by ${c.owner_name} • ${c.category}</div>
+              <div class="member-sub">By ${c.owner_name} • ${c.category}</div>
               <div class="meta"><div>${c.description}</div><div><strong>Skills:</strong> ${c.skills_needed}</div></div>
             </div>
           </div>`),
@@ -2729,7 +2736,7 @@ HTML_APP = """<!DOCTYPE html>
             </div>
           </div>`)
       ];
-      list.innerHTML = combined.length ? combined.join('') : `<div class="card" style="grid-column:1/-1;text-align:center;padding:24px;">No referrals, projects, or updates posted yet. Click <strong>+ Post Job</strong> above!</div>`;
+      list.innerHTML = combined.length ? combined.join('') : `<div class="card" style="grid-column:1/-1;text-align:center;padding:24px;">No jobs or updates posted yet.</div>`;
     }
 
     function initOrUpdateMap() {
@@ -2746,17 +2753,9 @@ HTML_APP = """<!DOCTYPE html>
         const jitterLat = m.lat + (idx % 5) * 0.012;
         const jitterLng = m.lng + (idx % 4) * 0.012;
         L.marker([jitterLat, jitterLng])
-          .bindPopup(`<strong>${m.name}</strong><br>${m.institution} • ${m.department} ${m.batch}<br>${m.designation} at ${m.company}<br><em>${m.city}</em><br><button style="margin-top:5px;padding:4px 8px;background:#0a1931;color:#fff;border:none;border-radius:6px;cursor:pointer;" onclick="openMemberProfile(${m.id})">View Profile</button>`)
+          .bindPopup(`<strong>${m.name}</strong><br>${m.institution} • ${m.company}<br><em>${m.city}</em>`)
           .addTo(markersLayer);
       });
-    }
-
-    function updateStats() {
-      document.getElementById('statMembers').textContent = members.length;
-      document.getElementById('statMentors').textContent = members.filter(m => m.mentor_available).length;
-      const uniqueCities = new Set(members.map(m => m.city.split(',')[0].trim().toLowerCase()));
-      document.getElementById('statCities').textContent = uniqueCities.size;
-      document.getElementById('statFounders').textContent = members.filter(m => m.is_entrepreneur || (m.higher_studies || '').trim()).length;
     }
 
     async function loadCityOptions() {
@@ -2768,7 +2767,7 @@ HTML_APP = """<!DOCTYPE html>
 
       const citySelect = document.getElementById('cityFilter');
       const currentCity = citySelect.value;
-      citySelect.innerHTML = `<option value="">All Global Locations (${allCities.length})</option>` +
+      citySelect.innerHTML = `<option value="">All Locations</option>` +
         allCities.map(c => `<option value="${c}">${c}</option>`).join('');
       citySelect.value = currentCity;
       document.getElementById('citySuggestions').innerHTML = allCities.map(c => `<option value="${c}">`).join('');
@@ -2805,15 +2804,14 @@ HTML_APP = """<!DOCTYPE html>
       await loadCityOptions();
       updateFilterBatches();
       updateAutocompleteSuggestions();
-      updateStats();
       renderDirectory();
       renderRequests();
       renderJobsAndBuild();
       if (!document.getElementById('tab-analytics').classList.contains('hidden')) renderAnalytics();
-      if (map) initOrUpdateMap();
-      if (!document.getElementById('tab-chat').classList.contains('hidden')) {
-        if (chatMode === '1to1') await loadPrivateMessages();
-        else await loadGroupMessages();
+      if (map && !document.getElementById('tab-explore').classList.contains('hidden') && exploreSub === 'map') initOrUpdateMap();
+      if (!document.getElementById('tab-network').classList.contains('hidden')) {
+        if (networkSub === '1to1') await loadPrivateMessages();
+        else if (networkSub === 'group') await loadGroupMessages();
       }
     }
 
@@ -2827,7 +2825,7 @@ HTML_APP = """<!DOCTYPE html>
           company: document.getElementById('jCompany').value,
           location: document.getElementById('jLocation').value,
           job_type: document.getElementById('jType').value,
-          posted_by: `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`,
+          posted_by: `${currentUser.name} (${currentUser.institution})`,
           proof_contact: `✓ ${currentUser.auth_provider} Verified`,
           apply_info: document.getElementById('jApply').value
         })
@@ -2862,7 +2860,7 @@ HTML_APP = """<!DOCTYPE html>
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          author_name: `${currentUser.name} • ${currentUser.institution} ${currentUser.batch}`,
+          author_name: `${currentUser.name} • ${currentUser.institution}`,
           badge: document.getElementById('pBadge').value,
           content: document.getElementById('pContent').value
         })

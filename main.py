@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-app = FastAPI(title="MSGI One Auth + Live Network Platform")
+app = FastAPI(title="MSGI One — Alumni & Student Intelligence Platform")
 
 app.add_middleware(
     CORSMiddleware,
@@ -25,7 +25,7 @@ app.add_middleware(
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 CITY_COORDS = {
-    # India - Tamil Nadu & South India (25)
+    # India - Tamil Nadu & South India
     "chennai, india": (13.0827, 80.2707),
     "coimbatore, india": (11.0168, 76.9558),
     "madurai, india": (9.9252, 78.1198),
@@ -52,7 +52,7 @@ CITY_COORDS = {
     "tirupati, india": (13.6288, 79.4192),
     "nagercoil, india": (8.1833, 77.4119),
 
-    # India - West, North & East (15)
+    # India - West, North & East
     "mumbai, india": (19.0760, 72.8777),
     "pune, india": (18.5204, 73.8567),
     "ahmedabad, india": (23.0225, 72.5714),
@@ -69,7 +69,7 @@ CITY_COORDS = {
     "bhubaneswar, india": (20.2961, 85.8245),
     "guwahati, india": (26.1445, 91.7362),
 
-    # North America (22)
+    # North America
     "seattle, usa": (47.6062, -122.3321),
     "san francisco, usa": (37.7749, -122.4194),
     "san jose, usa": (37.3382, -121.8863),
@@ -93,7 +93,7 @@ CITY_COORDS = {
     "ottawa, canada": (45.4215, -75.6972),
     "calgary, canada": (51.0447, -114.0719),
 
-    # Europe & UK (20)
+    # Europe & UK
     "london, uk": (51.5072, -0.1276),
     "manchester, uk": (53.4808, -2.2426),
     "birmingham, uk": (52.4862, -1.8904),
@@ -115,7 +115,7 @@ CITY_COORDS = {
     "madrid, spain": (40.4168, -3.7038),
     "milan, italy": (45.4642, 9.1900),
 
-    # Middle East & Africa (10)
+    # Middle East & Africa
     "dubai, uae": (25.2048, 55.2708),
     "abu dhabi, uae": (24.4539, 54.3773),
     "sharjah, uae": (25.3463, 55.4209),
@@ -127,7 +127,7 @@ CITY_COORDS = {
     "manama, bahrain": (26.2285, 50.5860),
     "johannesburg, south africa": (-26.2041, 28.0473),
 
-    # Asia-Pacific & Oceania (13)
+    # Asia-Pacific & Oceania
     "singapore, singapore": (1.3521, 103.8198),
     "kuala lumpur, malaysia": (3.1390, 101.6869),
     "bangkok, thailand": (13.7563, 100.5018),
@@ -215,7 +215,7 @@ def resolve_coords(city_text: str):
 
 def get_db():
     if not DATABASE_URL:
-        raise RuntimeError("DATABASE_URL environment variable is not set in Render.")
+        raise RuntimeError("DATABASE_URL environment variable is not set.")
     url = DATABASE_URL.replace("postgres://", "postgresql://", 1)
     return psycopg2.connect(url, cursor_factory=RealDictCursor)
 
@@ -232,13 +232,20 @@ def init_db():
             batch TEXT NOT NULL,
             member_type TEXT NOT NULL,
             role_org TEXT NOT NULL,
+            company TEXT DEFAULT '',
+            designation TEXT DEFAULT '',
+            industry_domain TEXT DEFAULT 'Software & IT',
+            higher_studies TEXT DEFAULT '',
+            is_entrepreneur INTEGER DEFAULT 0,
             city TEXT NOT NULL,
             mentor_available INTEGER DEFAULT 0,
+            contact_visibility TEXT DEFAULT 'connections',
+            privacy_consent INTEGER DEFAULT 1,
             lat DOUBLE PRECISION NOT NULL,
             lng DOUBLE PRECISION NOT NULL,
             auth_provider TEXT NOT NULL,
             auth_identifier TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
             photo_url TEXT DEFAULT '',
             bio TEXT DEFAULT '',
             skills TEXT DEFAULT '',
@@ -246,27 +253,21 @@ def init_db():
             created_at TEXT NOT NULL
         )
     """)
-    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT ''")
-    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT ''")
-    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS skills TEXT DEFAULT ''")
-    cur.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS social_link TEXT DEFAULT ''")
-
-    # Enforce strictly one unique password per person in the database
-    cur.execute("""
-        DO $$
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1 FROM pg_indexes
-                WHERE tablename = 'members' AND indexname = 'members_password_hash_unique_idx'
-            ) THEN
-                BEGIN
-                    CREATE UNIQUE INDEX members_password_hash_unique_idx ON members (password_hash);
-                EXCEPTION WHEN unique_violation THEN
-                    NULL;
-                END;
-            END IF;
-        END $$;
-    """)
+    alter_cols = [
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT ''",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT ''",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS skills TEXT DEFAULT ''",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS social_link TEXT DEFAULT ''",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS company TEXT DEFAULT ''",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS designation TEXT DEFAULT ''",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS industry_domain TEXT DEFAULT 'Software & IT'",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS higher_studies TEXT DEFAULT ''",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS is_entrepreneur INTEGER DEFAULT 0",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS contact_visibility TEXT DEFAULT 'connections'",
+        "ALTER TABLE members ADD COLUMN IF NOT EXISTS privacy_consent INTEGER DEFAULT 1",
+    ]
+    for stmt in alter_cols:
+        cur.execute(stmt)
 
     cur.execute("""
         CREATE TABLE IF NOT EXISTS connections (
@@ -362,19 +363,45 @@ def init_db():
 init_db()
 
 
+def parse_company_designation(role_org: str, company: str = "", designation: str = ""):
+    c = (company or "").strip()
+    d = (designation or "").strip()
+    ro = (role_org or "").strip()
+    if (not c or not d) and " at " in ro.lower():
+        parts = re.split(r"\s+at\s+", ro, maxsplit=1, flags=re.IGNORECASE)
+        if not d:
+            d = parts[0].strip()
+        if not c and len(parts) > 1:
+            c = parts[1].strip()
+    if not d:
+        d = ro
+    if not c:
+        c = "MSGI Campus" if "student" in ro.lower() or "b.tech" in ro.lower() else ro
+    combined = ro if ro else (f"{d} at {c}" if c and d else d or c)
+    return combined, c, d
+
+
 class RegisterPayload(BaseModel):
     name: str
     institution: str
     department: str
     batch: str
     member_type: str
-    role_org: str
+    role_org: str = ""
+    company: Optional[str] = ""
+    designation: Optional[str] = ""
+    industry_domain: Optional[str] = "Software & IT"
+    higher_studies: Optional[str] = ""
+    is_entrepreneur: bool = False
     city: str
     mentor_available: bool = False
+    contact_visibility: Optional[str] = "connections"
+    privacy_consent: bool = True
     auth_provider: str
     auth_identifier: str
     password: str
     photo_url: Optional[str] = ""
+    skills: Optional[str] = ""
 
 
 class ProfileUpdatePayload(BaseModel):
@@ -383,9 +410,15 @@ class ProfileUpdatePayload(BaseModel):
     department: str
     batch: str
     member_type: str
-    role_org: str
+    role_org: str = ""
+    company: Optional[str] = ""
+    designation: Optional[str] = ""
+    industry_domain: Optional[str] = "Software & IT"
+    higher_studies: Optional[str] = ""
+    is_entrepreneur: bool = False
     city: str
     mentor_available: bool = False
+    contact_visibility: Optional[str] = "connections"
     photo_url: Optional[str] = ""
     bio: Optional[str] = ""
     skills: Optional[str] = ""
@@ -398,7 +431,7 @@ class LoginPayload(BaseModel):
     password: str
 
 
-class ForgotPasswordResetPayload(BaseModel):
+class ForgotPasswordPayload(BaseModel):
     auth_provider: str
     auth_identifier: str
     name: str
@@ -471,11 +504,32 @@ class PostCreate(BaseModel):
 def sanitize_member(row) -> dict:
     d = dict(row)
     d.pop("password_hash", None)
-    d.pop("auth_identifier", None)
+    raw_id = d.pop("auth_identifier", "")
+    vis = d.get("contact_visibility") or "connections"
+    if vis == "public":
+        d["public_contact"] = raw_id
+    else:
+        if "@" in raw_id:
+            user_part, dom = raw_id.split("@", 1)
+            masked = (user_part[:2] + "***@" + dom) if len(user_part) > 2 else ("***@" + dom)
+            d["public_contact"] = masked
+        else:
+            d["public_contact"] = "Protected (Connect to view)"
     d["photo_url"] = d.get("photo_url") or ""
     d["bio"] = d.get("bio") or ""
     d["skills"] = d.get("skills") or ""
     d["social_link"] = d.get("social_link") or ""
+    ro, comp, desig = parse_company_designation(
+        d.get("role_org", ""), d.get("company", ""), d.get("designation", "")
+    )
+    d["role_org"] = ro
+    d["company"] = comp
+    d["designation"] = desig
+    d["industry_domain"] = d.get("industry_domain") or "Software & IT"
+    d["higher_studies"] = d.get("higher_studies") or ""
+    d["is_entrepreneur"] = int(d.get("is_entrepreneur") or 0)
+    d["contact_visibility"] = vis
+    d["privacy_consent"] = int(d.get("privacy_consent") if d.get("privacy_consent") is not None else 1)
     return d
 
 
@@ -501,57 +555,54 @@ HTML_APP = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MSGI One — Sign In or Create Account</title>
+  <title>MSGI One — Alumni & Student Intelligence Network</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --navy: #0a1931;
+      --navy-mid: #132c54;
       --gold: #f5a623;
-      --gold-dark: #d48806;
-      --bg: #f4f6fa;
-      --text: #10203a;
-      --muted: #5c6b82;
+      --gold-dark: #c98004;
+      --bg: #f1f5f9;
+      --text: #0f172a;
+      --muted: #475569;
       --green: #16a34a;
+      --blue: #0284c7;
+      --purple: #7c3aed;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: var(--bg); color: var(--text); }
 
+    /* AUTH SCREEN */
     .auth-screen {
       min-height: 100vh;
       background: linear-gradient(160deg, #061021 0%, #0d2244 55%, #132f5e 100%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 18px;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
     }
     .auth-card {
-      background: #fff;
-      width: 100%;
-      max-width: 440px;
-      border-radius: 22px;
-      padding: 24px 20px;
+      background: #fff; width: 100%; max-width: 470px;
+      border-radius: 22px; padding: 22px 20px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      max-height: 94vh; overflow-y: auto;
     }
-    .auth-header { text-align: center; margin-bottom: 18px; }
+    .auth-header { text-align: center; margin-bottom: 14px; }
     .auth-logo {
-      width: 68px; height: 68px; border-radius: 18px;
+      width: 62px; height: 62px; border-radius: 16px;
       background: linear-gradient(145deg, #0a1931 0%, #162e58 100%);
       border: 2.5px solid var(--gold);
-      box-shadow: 0 10px 22px rgba(245, 166, 35, 0.28);
-      display: inline-grid; place-items: center; margin-bottom: 10px;
-      overflow: hidden;
+      display: inline-grid; place-items: center; margin-bottom: 8px;
     }
-    .auth-header h1 { font-size: 22px; color: var(--navy); font-weight: 800; }
-    .auth-header p { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .auth-header h1 { font-size: 21px; color: var(--navy); font-weight: 800; }
+    .auth-header p { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
 
     .auth-tabs {
       display: grid; grid-template-columns: 1fr 1fr;
-      background: #eef2f8; border-radius: 12px; padding: 4px; margin-bottom: 16px;
+      background: #eef2f8; border-radius: 12px; padding: 4px; margin-bottom: 14px;
     }
     .auth-tab {
-      border: none; background: none; padding: 10px 6px;
-      font-size: 12.5px; font-weight: 800; color: var(--muted);
+      border: none; background: none; padding: 9px 6px;
+      font-size: 12px; font-weight: 800; color: var(--muted);
       border-radius: 9px; cursor: pointer;
     }
     .auth-tab.active { background: #fff; color: var(--navy); box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
@@ -559,140 +610,164 @@ HTML_APP = """<!DOCTYPE html>
     .provider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
     .provider-btn {
       border: 1.5px solid #cbd5e1; background: #fff; border-radius: 12px;
-      padding: 10px 6px; font-size: 12px; font-weight: 800; color: var(--navy);
-      cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px;
+      padding: 9px 6px; font-size: 12px; font-weight: 800; color: var(--navy);
+      cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
     }
     .provider-btn.selected { border-color: var(--navy); background: #fef3c7; }
-    .provider-icon { font-size: 16px; }
 
-    .form-grid { display: grid; gap: 10px; }
-    input, select, textarea { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid #d8e0ec; font-size: 14px; background: #fff; color: var(--text); }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
-    .btn-primary { width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--gold); color: var(--navy); font-weight: 800; font-size: 14px; cursor: pointer; margin-top: 4px; }
+    .form-grid { display: grid; gap: 9px; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid #cbd5e1; font-size: 13.5px; background: #fff; color: var(--text);
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(245,166,35,0.16); }
+    .btn-primary {
+      width: 100%; padding: 12px; border-radius: 12px; border: none;
+      background: var(--gold); color: var(--navy); font-weight: 800; font-size: 14px; cursor: pointer;
+    }
     .error-msg { color: #dc2626; background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
-    .success-msg { color: #166534; background: #dcfce7; border: 1px solid #86efac; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; }
+    .forgot-link-row { display: flex; justify-content: flex-end; }
+    .forgot-link-btn { background: none; border: none; color: #1d4ed8; font-size: 12px; font-weight: 800; cursor: pointer; text-decoration: underline; }
+    .back-link-btn { background: #f1f5f9; border: 1px solid #cbd5e1; color: var(--navy); font-size: 12px; font-weight: 800; padding: 9px; border-radius: 10px; cursor: pointer; text-align: center; }
+    .pw-helper { font-size: 11px; color: var(--muted); margin-top: -4px; }
 
-    .pw-helper-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-top: -4px;
-      padding: 0 2px;
-    }
-    .pw-helper {
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .forgot-link {
-      background: none;
-      border: none;
-      color: var(--gold-dark);
-      font-size: 11.5px;
-      font-weight: 800;
-      cursor: pointer;
-      white-space: nowrap;
-      text-decoration: underline;
-    }
-    .forgot-banner {
-      background: #f8fafc;
-      border: 1px solid #dbe4f0;
-      border-radius: 11px;
-      padding: 10px 12px;
-      font-size: 12px;
-      color: var(--navy);
-    }
-
+    /* APP SHELL */
     .app-shell { padding-bottom: 84px; }
-    .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 16px 16px 22px; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+    .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 14px 16px 20px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
     .brand { display: flex; align-items: center; gap: 10px; }
     .logo {
-      width: 44px; height: 44px; border-radius: 12px;
+      width: 42px; height: 42px; border-radius: 11px;
       background: #0a1931; border: 2px solid var(--gold);
-      display: grid; place-items: center; overflow: hidden;
+      display: grid; place-items: center;
     }
     .brand-title { font-weight: 800; font-size: 16px; line-height: 1.1; }
-    .topbar-actions { display: flex; align-items: center; gap: 7px; }
+    .topbar-actions { display: flex; align-items: center; gap: 6px; }
     .btn-profile-top {
       display: inline-flex; align-items: center; gap: 6px;
-      background: rgba(245, 166, 35, 0.18);
-      color: #ffd166;
+      background: rgba(245, 166, 35, 0.18); color: #ffd166;
       border: 1px solid rgba(245, 166, 35, 0.45);
-      border-radius: 10px;
-      padding: 5px 10px 5px 6px;
-      font-size: 11.5px;
-      font-weight: 800;
-      cursor: pointer;
+      border-radius: 10px; padding: 5px 10px 5px 6px;
+      font-size: 11.5px; font-weight: 800; cursor: pointer;
     }
     .top-mini-avatar {
-      width: 24px; height: 24px; border-radius: 50%;
+      width: 22px; height: 22px; border-radius: 50%;
       background: var(--gold); color: var(--navy);
-      display: grid; place-items: center;
-      font-size: 10px; font-weight: 900; overflow: hidden; flex-shrink: 0;
+      display: grid; place-items: center; font-size: 10px; font-weight: 900; overflow: hidden;
     }
-    .top-mini-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
-    .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 11px; padding: 9px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .top-mini-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .btn-logout { background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 7px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+    .btn-gold { background: var(--gold); color: var(--navy); border: none; border-radius: 10px; padding: 8px 12px; font-weight: 800; font-size: 12px; cursor: pointer; }
+    .btn-navy { background: var(--navy); color: #fff; border: none; border-radius: 10px; padding: 8px 12px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .btn-outline { background: #fff; color: var(--navy); border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 11px; font-weight: 700; font-size: 12px; cursor: pointer; }
     .btn-danger-sm { background: #dc2626; color: #fff; border: none; border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
     .btn-leave-sm { background: rgba(255,255,255,0.14); color: #fecaca; border: 1px solid rgba(254,202,202,0.4); border-radius: 8px; padding: 5px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
 
     .user-banner {
-      background: rgba(255,255,255,0.08);
-      border: 1px solid rgba(255,255,255,0.16);
-      border-radius: 12px;
-      padding: 10px 12px;
-      margin-bottom: 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      font-size: 12px;
-      cursor: pointer;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 12px; padding: 9px 12px; margin-bottom: 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; cursor: pointer;
     }
     .banner-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .banner-avatar {
-      width: 38px; height: 38px; border-radius: 10px;
-      background: var(--gold); color: var(--navy);
-      font-weight: 900; font-size: 13px;
+      width: 36px; height: 36px; border-radius: 10px;
+      background: var(--gold); color: var(--navy); font-weight: 900; font-size: 13px;
       display: grid; place-items: center; overflow: hidden; flex-shrink: 0;
     }
-    .banner-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.6px; padding: 4px 9px; border-radius: 999px; margin-bottom: 9px; }
-    .hero h1 { font-size: 20px; line-height: 1.25; margin-bottom: 8px; }
+    .banner-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .eyebrow { display: inline-block; background: rgba(245, 166, 35, 0.16); color: #ffd166; border: 1px solid rgba(245, 166, 35, 0.35); font-size: 10px; font-weight: 700; letter-spacing: 0.5px; padding: 3px 9px; border-radius: 999px; margin-bottom: 7px; }
+    .hero h1 { font-size: 19px; line-height: 1.25; margin-bottom: 6px; }
 
-    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
-    .stat-box { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 11px 6px; text-align: center; }
-    .stat-num { font-size: 20px; font-weight: 800; color: var(--gold); }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 10px; }
+    .stat-box { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 11px; padding: 9px 4px; text-align: center; }
+    .stat-num { font-size: 18px; font-weight: 800; color: var(--gold); }
     .stat-num.green { color: #4ade80; }
     .stat-num.blue { color: #38bdf8; }
-    .stat-label { font-size: 11px; color: #cbd5e1; margin-top: 3px; }
+    .stat-num.purple { color: #c084fc; }
+    .stat-label { font-size: 10px; color: #cbd5e1; margin-top: 2px; }
 
-    .container { max-width: 960px; margin: 0 auto; padding: 14px; }
-    .filter-card { background: #fff; border-radius: 14px; padding: 12px; box-shadow: 0 4px 14px rgba(10, 25, 49, 0.06); display: grid; gap: 9px; margin-bottom: 14px; }
-    .filter-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-    .grid { display: grid; gap: 11px; }
-    .card { background: #fff; border-radius: 14px; padding: 15px; box-shadow: 0 4px 12px rgba(10, 25, 49, 0.05); border: 1px solid #e6ecf5; }
+    .container { max-width: 1020px; margin: 0 auto; padding: 14px; }
+
+    /* SOP FILTER PANEL */
+    .filter-card {
+      background: #fff; border-radius: 15px; padding: 14px;
+      box-shadow: 0 4px 16px rgba(10, 25, 49, 0.07);
+      border: 1px solid #dbe4f0;
+      display: grid; gap: 10px; margin-bottom: 14px;
+    }
+    .filter-top-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .logic-switch {
+      display: inline-flex; background: #e2e8f0; border-radius: 10px; padding: 3px;
+    }
+    .logic-btn {
+      border: none; background: none; padding: 6px 10px; border-radius: 8px;
+      font-size: 11.5px; font-weight: 800; color: var(--muted); cursor: pointer;
+    }
+    .logic-btn.active { background: var(--navy); color: #fff; }
+    .filter-grid-responsive {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px;
+    }
+    .toggle-pills {
+      display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+    }
+    .toggle-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #f8fafc; border: 1.5px solid #cbd5e1;
+      border-radius: 999px; padding: 6px 12px;
+      font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer;
+      user-select: none;
+    }
+    .toggle-chip.active {
+      background: #fef3c7; border-color: var(--gold-dark); color: #78350f;
+    }
+    .active-chips-row {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    }
+    .active-filter-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: #e0f2fe; color: #075985; border: 1px solid #bae6fd;
+      border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 700;
+    }
+    .active-filter-chip button {
+      background: none; border: none; color: #0369a1; font-weight: 900; cursor: pointer; font-size: 12px;
+    }
+    .result-toolbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 8px; background: #fff; padding: 10px 13px; border-radius: 12px;
+      border: 1px solid #e2e8f0; margin-bottom: 12px; font-size: 12.5px;
+    }
+
+    /* CARDS & TAGS */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+    .grid-single { display: grid; gap: 11px; }
+    .card { background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 3px 12px rgba(10, 25, 49, 0.05); border: 1px solid #e2e8f0; display: flex; flex-direction: column; justify-content: space-between; }
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
     .avatar {
-      width: 48px; height: 48px; border-radius: 12px;
+      width: 46px; height: 46px; border-radius: 12px;
       background: var(--navy); color: #fff; font-weight: 800;
-      display: grid; place-items: center; font-size: 15px;
-      flex-shrink: 0; overflow: hidden; cursor: pointer;
-      border: 1.5px solid #dbe4f0;
+      display: grid; place-items: center; font-size: 14px;
+      flex-shrink: 0; overflow: hidden; cursor: pointer; border: 1.5px solid #dbe4f0;
     }
-    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
     .member-info { flex: 1; min-width: 0; }
     .member-name { font-size: 15px; font-weight: 800; color: var(--navy); cursor: pointer; }
     .member-name:hover { text-decoration: underline; }
     .member-sub { font-size: 12px; font-weight: 700; color: var(--gold-dark); margin-top: 2px; }
-    .role-pill { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #fef3c7; color: #92400e; }
+    .role-pill { font-size: 10.5px; font-weight: 800; padding: 4px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; white-space: nowrap; }
     .role-pill.alumni { background: #e0f2fe; color: #075985; }
     .role-pill.job { background: #dcfce7; color: #166534; }
-    .proof-badge { display: inline-flex; align-items: center; gap: 5px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 8px; margin-top: 6px; }
-    .proof-badge.github { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
-    .proof-badge.apple { background: #1e293b; color: #fff; border-color: #0f172a; }
-    .meta { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+
+    .badge-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .mini-tag { font-size: 10.5px; font-weight: 700; padding: 3px 7px; border-radius: 6px; background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
+    .mini-tag.verified { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+    .mini-tag.founder { background: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
+    .mini-tag.studies { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .mini-tag.skill { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+
+    .meta { margin-top: 9px; font-size: 12.5px; color: var(--muted); display: grid; gap: 4px; }
     .meta strong { color: var(--text); }
     .card-footer { margin-top: 11px; padding-top: 9px; border-top: 1px solid #eef2f8; display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; }
     .mentor-tag { color: var(--green); font-weight: 700; }
@@ -700,96 +775,66 @@ HTML_APP = """<!DOCTYPE html>
     .connect-btn { background: var(--navy); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .connect-btn.pending { background: #e2e8f0; color: #475569; cursor: default; }
     .connect-btn.accepted { background: var(--green); color: #fff; }
-    .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer; }
-    .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-accept { background: var(--green); color: #fff; border: none; border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-decline { background: #fee2e2; color: #b91c1c; border: none; border-radius: 9px; padding: 7px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 
-    .photo-picker-box {
-      display: flex; align-items: center; gap: 12px;
-      background: #f8fafc; border: 1.5px dashed #cbd5e1;
-      border-radius: 13px; padding: 10px 12px;
-    }
-    .photo-preview-circle {
-      width: 62px; height: 62px; border-radius: 50%;
-      background: var(--navy); color: #fff;
-      font-weight: 800; font-size: 18px;
-      display: grid; place-items: center;
-      overflow: hidden; flex-shrink: 0;
-      border: 2.5px solid var(--gold);
-    }
-    .photo-preview-circle img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    /* ANALYTICS BARS */
+    .bar-row { margin-bottom: 9px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 4px; color: var(--navy); }
+    .bar-track { height: 9px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--navy) 0%, var(--gold) 100%); border-radius: 999px; }
+
+    /* PROFILE PICKER & DETAILS */
+    .photo-picker-box { display: flex; align-items: center; gap: 12px; background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 13px; padding: 10px 12px; }
+    .photo-preview-circle { width: 58px; height: 58px; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 800; font-size: 17px; display: grid; place-items: center; overflow: hidden; flex-shrink: 0; border: 2.5px solid var(--gold); }
+    .photo-preview-circle img { width: 100%; height: 100%; object-fit: cover; }
     .photo-upload-controls { display: grid; gap: 5px; flex: 1; }
-    .btn-upload-photo {
-      display: inline-block; background: var(--navy); color: #fff;
-      padding: 7px 11px; border-radius: 9px; font-size: 12px;
-      font-weight: 700; cursor: pointer; text-align: center;
-    }
-    .btn-remove-photo {
-      background: none; border: none; color: #dc2626;
-      font-size: 11.5px; font-weight: 700; cursor: pointer; text-align: left;
-    }
-    .profile-hero-card {
-      text-align: center; padding: 12px 6px 14px;
-      border-bottom: 1px solid #eef2f8; margin-bottom: 12px;
-    }
-    .profile-big-avatar {
-      width: 88px; height: 88px; border-radius: 50%;
-      background: var(--navy); color: #fff;
-      font-size: 28px; font-weight: 900;
-      display: inline-grid; place-items: center;
-      overflow: hidden; border: 3px solid var(--gold);
-      box-shadow: 0 8px 20px rgba(10, 25, 49, 0.16);
-      margin-bottom: 8px;
-    }
-    .profile-big-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .profile-detail-list { display: grid; gap: 8px; font-size: 13px; }
-    .profile-detail-row {
-      background: #f8fafc; border: 1px solid #e6ecf5;
-      border-radius: 10px; padding: 9px 11px;
-    }
-    .profile-detail-label { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
-    .profile-detail-val { font-size: 13.5px; font-weight: 700; color: var(--navy); margin-top: 2px; word-break: break-word; }
+    .btn-upload-photo { display: inline-block; background: var(--navy); color: #fff; padding: 7px 11px; border-radius: 9px; font-size: 12px; font-weight: 700; cursor: pointer; text-align: center; }
+    .btn-remove-photo { background: none; border: none; color: #dc2626; font-size: 11.5px; font-weight: 700; cursor: pointer; text-align: left; }
+    .profile-hero-card { text-align: center; padding: 10px 6px 12px; border-bottom: 1px solid #eef2f8; margin-bottom: 12px; }
+    .profile-big-avatar { width: 82px; height: 82px; border-radius: 50%; background: var(--navy); color: #fff; font-size: 26px; font-weight: 900; display: inline-grid; place-items: center; overflow: hidden; border: 3px solid var(--gold); margin-bottom: 8px; }
+    .profile-big-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .profile-detail-list { display: grid; gap: 7px; font-size: 13px; }
+    .profile-detail-row { background: #f8fafc; border: 1px solid #e6ecf5; border-radius: 10px; padding: 8px 11px; }
+    .profile-detail-label { font-size: 10.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
+    .profile-detail-val { font-size: 13px; font-weight: 700; color: var(--navy); margin-top: 2px; word-break: break-word; }
 
     #worldMap { width: 100%; height: 430px; border-radius: 14px; border: 2px solid #dbe4f0; z-index: 1; }
-    .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }
+    .banner { background: #fff; padding: 11px 13px; border-radius: 13px; margin-bottom: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); border: 1px solid #e2e8f0; }
 
-    .chat-mode-switch {
-      display: grid; grid-template-columns: 1fr 1fr;
-      background: #e2e8f0; border-radius: 12px; padding: 4px;
-    }
-    .chat-mode-btn {
-      border: none; background: none; padding: 9px;
-      font-size: 12.5px; font-weight: 800; color: var(--muted);
-      border-radius: 9px; cursor: pointer;
-    }
+    /* CHAT */
+    .chat-mode-switch { display: grid; grid-template-columns: 1fr 1fr; background: #e2e8f0; border-radius: 12px; padding: 4px; }
+    .chat-mode-btn { border: none; background: none; padding: 9px; font-size: 12.5px; font-weight: 800; color: var(--muted); border-radius: 9px; cursor: pointer; }
     .chat-mode-btn.active { background: #fff; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-
     .chat-layout { display: grid; gap: 11px; }
     .chat-contacts { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; align-items: center; }
     .contact-chip { background: #fff; border: 1px solid #cbd5e1; border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; white-space: nowrap; }
     .contact-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
-    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 410px; }
+    .chat-box { background: #fff; border-radius: 14px; border: 1px solid #dbe4f0; overflow: hidden; display: flex; flex-direction: column; height: 400px; }
     .chat-header { background: var(--navy); color: #fff; padding: 11px 14px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 9px; background: #f8fafc; }
     .msg-bubble { max-width: 82%; padding: 9px 12px; border-radius: 13px; font-size: 13px; line-height: 1.4; background: #fff; border: 1px solid #e2e8f0; align-self: flex-start; }
     .msg-bubble.mine { background: #fef3c7; border-color: #fcd34d; align-self: flex-end; }
     .msg-meta { font-size: 11px; font-weight: 700; color: var(--navy); margin-bottom: 3px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-    .msg-del-btn { background: none; border: none; color: #b91c1c; font-size: 12px; cursor: pointer; padding: 0 2px; }
+    .msg-del-btn { background: none; border: none; color: #b91c1c; font-size: 12px; cursor: pointer; }
     .chat-compose { padding: 10px; background: #fff; border-top: 1px solid #e2e8f0; display: flex; gap: 7px; }
 
-    .member-pick-list { max-height: 180px; overflow-y: auto; border: 1px solid #d8e0ec; border-radius: 11px; padding: 8px; display: grid; gap: 7px; background: #f8fafc; }
+    .member-pick-list { max-height: 170px; overflow-y: auto; border: 1px solid #d8e0ec; border-radius: 11px; padding: 8px; display: grid; gap: 7px; background: #f8fafc; }
     .member-pick-item { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
     .member-pick-item input { width: auto; }
 
+    /* BOTTOM NAV (6 TABS) */
     .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(6, 1fr); padding: 7px 2px; z-index: 999; }
-    .nav-btn { position: relative; background: none; border: none; padding: 8px 2px; font-size: 10.5px; font-weight: 700; color: var(--muted); cursor: pointer; border-radius: 9px; }
+    .nav-btn { position: relative; background: none; border: none; padding: 8px 2px; font-size: 10.5px; font-weight: 800; color: var(--muted); cursor: pointer; border-radius: 9px; }
     .nav-btn.active { color: var(--navy); background: #fef3c7; }
     .badge-dot { background: #dc2626; color: #fff; font-size: 9px; padding: 1px 5px; border-radius: 999px; margin-left: 2px; }
 
+    /* MODALS */
     .modal-backdrop { position: fixed; inset: 0; background: rgba(7, 19, 38, 0.72); display: none; place-items: center; padding: 16px; z-index: 2000; }
     .modal-backdrop.open { display: grid; }
-    .modal { background: #fff; width: 100%; max-width: 440px; border-radius: 16px; padding: 18px; max-height: 90vh; overflow-y: auto; }
-    .modal h2 { font-size: 17px; margin-bottom: 8px; color: var(--navy); }
-    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .modal { background: #fff; width: 100%; max-width: 470px; border-radius: 16px; padding: 18px; max-height: 90vh; overflow-y: auto; }
+    .modal h2 { font-size: 17px; margin-bottom: 10px; color: var(--navy); }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; }
     .checkbox-row input { width: auto; }
     .modal-actions { display: flex; gap: 9px; margin-top: 13px; }
     .btn-cancel { flex: 1; padding: 10px; border-radius: 11px; border: 1px solid #cbd5e1; background: #fff; font-weight: 700; cursor: pointer; }
@@ -802,79 +847,69 @@ HTML_APP = """<!DOCTYPE html>
 </head>
 <body>
 
+  <!-- AUTHENTICATION SCREEN -->
   <div class="auth-screen" id="authScreen">
     <div class="auth-card">
       <div class="auth-header">
         <div class="auth-logo">
-          <svg width="56" height="56" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <svg width="50" height="50" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="2.5"/>
-            <circle cx="32" cy="14" r="2.5" fill="#F5A623"/>
-            <circle cx="17" cy="21" r="2" fill="#38BDF8"/>
-            <circle cx="47" cy="21" r="2" fill="#38BDF8"/>
-            <path d="M17 21L32 14L47 21" stroke="#38BDF8" stroke-width="1.2" stroke-opacity="0.7"/>
-            <text x="32" y="40" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="19" letter-spacing="-0.5">M1</text>
+            <text x="32" y="40" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="19">M1</text>
             <text x="32" y="50" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="6.5" letter-spacing="1.4">MSGI ONE</text>
           </svg>
         </div>
-        <h1>Welcome to MSGI One</h1>
-        <p id="authSubtitle">Sign in or create your MSEC • MSSM • MCW • IIET account</p>
+        <h1>MSGI One Alumni Network</h1>
+        <p id="authSubtitle">MSEC • MSSM • MCW • IIET Verified Alumni & Student Directory</p>
       </div>
 
       <div class="auth-tabs" id="authTabsBar">
-        <button class="auth-tab active" id="tabBtnSignIn" onclick="switchAuthMode('signin')">I Already Have an Account</button>
-        <button class="auth-tab" id="tabBtnRegister" onclick="switchAuthMode('register')">Create New Account</button>
+        <button class="auth-tab active" id="tabBtnSignIn" onclick="switchAuthMode('signin')">Sign In</button>
+        <button class="auth-tab" id="tabBtnRegister" onclick="switchAuthMode('register')">Create Account</button>
       </div>
 
       <div class="provider-grid" id="providerGridBar">
         <button type="button" class="provider-btn selected" id="provGmail" onclick="selectProvider('Gmail')">
-          <span class="provider-icon">✉️</span>
-          <span>Gmail</span>
+          <span>✉️</span><span>Gmail</span>
         </button>
         <button type="button" class="provider-btn" id="provGitHub" onclick="selectProvider('GitHub')">
-          <span class="provider-icon">💻</span>
-          <span>GitHub</span>
+          <span>💻</span><span>GitHub</span>
         </button>
         <button type="button" class="provider-btn" id="provApple" onclick="selectProvider('Apple ID')">
-          <span class="provider-icon"></span>
-          <span>Apple ID</span>
+          <span></span><span>Apple ID</span>
         </button>
       </div>
 
-      <!-- SIGN IN VIEW -->
+      <!-- SIGN IN FORM -->
       <form class="form-grid" id="signInForm" onsubmit="handleLogin(event)">
         <input id="loginId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Your unique 6-character password" required />
-        <div class="pw-helper-row">
-          <span class="pw-helper">6-digit number or 6-letter word</span>
-          <button type="button" class="forgot-link" onclick="switchAuthMode('forgot')">Forgot Password?</button>
+        <input id="loginPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="6-digit number or 6-letter word password" required />
+        <div class="forgot-link-row">
+          <button type="button" class="forgot-link-btn" onclick="openForgotPasswordPage()">Forgot Password?</button>
         </div>
         <div class="error-msg" id="loginError"></div>
-        <div class="success-msg" id="loginSuccess"></div>
         <button type="submit" class="btn-primary">Sign In to MSGI One →</button>
       </form>
 
-      <!-- FORGOT PASSWORD VIEW -->
-      <form class="form-grid hidden" id="forgotForm" onsubmit="handleForgotPassword(event)">
-        <div class="forgot-banner">
-          <strong>Reset Your 6-Character Password</strong><br/>
-          Verify your registered ID, Full Name, and Institution to set a new unique 6-character password.
+      <!-- FORGOT PASSWORD FORM -->
+      <form class="form-grid hidden" id="forgotPasswordForm" onsubmit="handleForgotPasswordReset(event)">
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:9px 11px;border-radius:10px;font-size:12px;font-weight:700;">
+          Verify your registered details to set a new 6-character password
         </div>
-        <input id="forgotId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-        <input id="forgotName" placeholder="Registered Full Name (e.g., Arjun Kumar)" required />
-        <select id="forgotInst">
+        <input id="forgotIdInput" placeholder="Enter your registered ID" required />
+        <input id="forgotNameInput" placeholder="Registered Full Name" required />
+        <select id="forgotInstInput">
           <option value="MSEC">MSEC</option>
           <option value="MSSM">MSSM</option>
           <option value="MCW">MCW</option>
           <option value="IIET">IIET</option>
         </select>
-        <input id="forgotNewPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="New Unique Password (6 digits or 6 letters)" required />
-        <div class="pw-helper">Must be a unique 6-character password not used by anyone else</div>
+        <input id="forgotNewPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="New 6-character password" required />
         <div class="error-msg" id="forgotError"></div>
-        <button type="submit" class="btn-primary">Reset Password & Sign In →</button>
-        <button type="button" class="btn-cancel" style="width:100%;" onclick="switchAuthMode('signin')">← Back to Sign In</button>
+        <button type="submit" class="btn-primary">Update Password & Sign In →</button>
+        <button type="button" class="back-link-btn" onclick="closeForgotPasswordPage()">← Back to Sign In</button>
       </form>
 
-      <!-- REGISTER VIEW -->
+      <!-- REGISTER FORM (SOP FULL SCHEMA) -->
       <form class="form-grid hidden" id="registerForm" onsubmit="handleRegister(event)">
         <div class="photo-picker-box">
           <div class="photo-preview-circle" id="regPhotoPreview">📷</div>
@@ -888,12 +923,10 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <input id="regId" placeholder="Enter your Gmail (e.g., arjun.kumar@gmail.com)" required />
-
-        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Your Unique Password (6 digits or 6 letters)" required />
-        <div class="pw-helper">One unique 6-character password for your account (e.g., 920415 or msec30)</div>
-
+        <input id="regPassword" type="password" maxlength="6" pattern="[A-Za-z0-9]{6}" placeholder="Create Password (6 digits or 6-letter word)" required />
         <input id="regName" placeholder="Full Name (e.g., Arjun Kumar)" required />
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+
+        <div class="row-2">
           <select id="regInst" onchange="updateRegDepartments()">
             <option value="MSEC">MSEC</option>
             <option value="MSSM">MSSM</option>
@@ -902,43 +935,81 @@ HTML_APP = """<!DOCTYPE html>
           </select>
           <select id="regDept"></select>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <input id="regBatch" placeholder="Batch / Graduation Year (e.g., '30 or 2024)" required />
+
+        <div class="row-2">
+          <input id="regBatch" placeholder="Batch / Year (e.g., 2024 or '30)" required />
           <select id="regType">
-            <option value="Student">Student</option>
             <option value="Alumni">Alumni</option>
+            <option value="Student">Student</option>
           </select>
         </div>
-        <input id="regRole" placeholder="Current Job / Role & Company (e.g., B.Tech IT or Software Engineer at Zoho)" required />
-        <input id="regCity" list="citySuggestions" placeholder="Select or type City (105 Global Hubs)" required />
-        <datalist id="citySuggestions"></datalist>
-        <label class="checkbox-row">
-          <input type="checkbox" id="regMentor" /> Available for Mentorship / Referrals
+
+        <div class="row-2">
+          <input id="regDesignation" placeholder="Designation (e.g., Software Engineer)" required />
+          <input id="regCompany" placeholder="Company / Org (e.g., Zoho)" required />
+        </div>
+
+        <div class="row-2">
+          <select id="regDomain">
+            <option value="Software & IT">Software & IT</option>
+            <option value="AI & Data Science">AI & Data Science</option>
+            <option value="Core Electronics & Embedded">Core Electronics & Embedded</option>
+            <option value="Core Mechanical & Manufacturing">Core Mechanical & Manufacturing</option>
+            <option value="Civil & Infrastructure">Civil & Infrastructure</option>
+            <option value="Finance & FinTech">Finance & FinTech</option>
+            <option value="Management & Consulting">Management & Consulting</option>
+            <option value="Healthcare & Biotech">Healthcare & Biotech</option>
+            <option value="Higher Education & Research">Higher Education & Research</option>
+          </select>
+          <input id="regCity" list="citySuggestions" placeholder="Location (e.g., Chennai, India)" required />
+        </div>
+
+        <input id="regSkills" placeholder="Skills (e.g., Python, C, Embedded, React, Cloud)" />
+        <input id="regHigherStudies" placeholder="Higher Studies (Optional: e.g., M.S. CS at TU Munich / MBA IIM)" />
+
+        <div class="row-2">
+          <label class="checkbox-row">
+            <input type="checkbox" id="regEntrepreneur" /> Entrepreneur / Founder
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="regMentor" /> Open to Mentorship
+          </label>
+        </div>
+
+        <select id="regVisibility">
+          <option value="connections">Contact Privacy: Show only to Accepted Connections</option>
+          <option value="public">Contact Privacy: Visible to Verified MSGI Members</option>
+        </select>
+
+        <label class="checkbox-row" style="font-size:11.5px;color:var(--muted);">
+          <input type="checkbox" id="regConsent" checked required /> I consent to display my academic & career profile in the MSGI Alumni Directory.
         </label>
+
+        <datalist id="citySuggestions"></datalist>
         <div class="error-msg" id="registerError"></div>
-        <button type="submit" class="btn-primary">Create Account →</button>
+        <button type="submit" class="btn-primary">Create Verified Account →</button>
       </form>
     </div>
   </div>
 
+  <!-- MAIN APPLICATION SHELL -->
   <div class="app-shell hidden" id="appShell">
     <header class="hero">
       <div class="topbar">
         <div class="brand">
           <div class="logo">
-            <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <svg width="34" height="34" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="3"/>
-              <circle cx="32" cy="14" r="3" fill="#38BDF8"/>
               <text x="32" y="42" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="22">M1</text>
             </svg>
           </div>
           <div>
             <div class="brand-title">MSGI One</div>
-            <div style="font-size:10px;color:#86efac;">● Cloud Synced Session</div>
+            <div style="font-size:10px;color:#86efac;">● Alumni Intelligence & Filter Engine</div>
           </div>
         </div>
         <div class="topbar-actions">
-          <button class="btn-profile-top" onclick="openMyProfileModal()" title="View & Edit Your Profile">
+          <button class="btn-profile-top" onclick="openMyProfileModal()">
             <span class="top-mini-avatar" id="topProfileAvatar">👤</span>
             <span>Profile</span>
           </button>
@@ -957,57 +1028,142 @@ HTML_APP = """<!DOCTYPE html>
         <span style="background:rgba(245,166,35,0.2);color:#ffd166;padding:4px 9px;border-radius:8px;font-weight:700;flex-shrink:0;" id="loggedUserBadge">✓ Verified</span>
       </div>
 
-      <div class="eyebrow">MSEC • MSSM • MCW • IIET UNIFIED NETWORK</div>
-      <h1>Connect, Accept & Chat 1-to-1 or in Groups.</h1>
+      <div class="eyebrow">MSEC • MSSM • MCW • IIET UNIFIED ALUMNI PLATFORM</div>
+      <h1>Multi-Criteria Alumni Search, Analytics & Mentorship.</h1>
 
       <div class="stats">
         <div class="stat-box">
           <div class="stat-num" id="statMembers">0</div>
-          <div class="stat-label">Verified MSGIans</div>
+          <div class="stat-label">Total Records</div>
         </div>
         <div class="stat-box">
-          <div class="stat-num green" id="statConnected">0</div>
-          <div class="stat-label">My Connections</div>
+          <div class="stat-num green" id="statMentors">0</div>
+          <div class="stat-label">Mentors</div>
         </div>
         <div class="stat-box">
           <div class="stat-num blue" id="statCities">0</div>
           <div class="stat-label">Global Hubs</div>
         </div>
+        <div class="stat-box">
+          <div class="stat-num purple" id="statFounders">0</div>
+          <div class="stat-label">Founders / MS</div>
+        </div>
       </div>
     </header>
 
     <main class="container">
+      <!-- TAB 1: SOP MULTI-PARAMETER DIRECTORY & FILTER ENGINE -->
       <section id="tab-directory">
         <div class="filter-card">
-          <input type="text" id="searchInput" placeholder="Search name, role, company, year, or city..." oninput="renderDirectory()" />
-          <select id="instFilter" onchange="onInstFilterChange()">
-            <option value="">All Institutions (MSEC, MSSM, MCW, IIET)</option>
-            <option value="MSEC">MSEC (Engineering)</option>
-            <option value="MSSM">MSSM (Management)</option>
-            <option value="MCW">MCW (Arts & Science)</option>
-            <option value="IIET">IIET (Engineering & Technology)</option>
-          </select>
-          <div class="filter-row-2">
+          <div class="filter-top-bar">
+            <div style="font-weight:800;font-size:13.5px;color:var(--navy);">🔍 Multi-Criteria Alumni Filter Engine</div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:11px;font-weight:700;color:var(--muted);">Combine Mode:</span>
+              <div class="logic-switch" title="Choose whether results must match ALL selected filters (AND) or ANY selected filter (OR)">
+                <button type="button" class="logic-btn active" id="logicAndBtn" onclick="setFilterLogic('AND')">Match ALL (AND)</button>
+                <button type="button" class="logic-btn" id="logicOrBtn" onclick="setFilterLogic('OR')">Match ANY (OR)</button>
+              </div>
+              <button type="button" class="btn-outline" style="padding:6px 10px;font-size:11.5px;" onclick="resetAllFilters()">↺ Reset Filters</button>
+            </div>
+          </div>
+
+          <!-- Primary Keyword Search -->
+          <input type="text" id="searchInput" placeholder="Keyword search across name, company, designation, domain, skills, higher studies, or city..." oninput="renderDirectory()" />
+
+          <!-- Row 1: Institution, Department, Batch/Year, Location -->
+          <div class="filter-grid-responsive">
+            <select id="instFilter" onchange="onInstFilterChange()">
+              <option value="">All Institutions (MSEC, MSSM, MCW, IIET)</option>
+              <option value="MSEC">MSEC (Engineering)</option>
+              <option value="MSSM">MSSM (Management)</option>
+              <option value="MCW">MCW (Arts & Science)</option>
+              <option value="IIET">IIET (Engineering & Tech)</option>
+            </select>
             <select id="deptFilter" onchange="renderDirectory()"></select>
             <select id="batchFilter" onchange="renderDirectory()">
               <option value="">All Batch / Years</option>
             </select>
+            <select id="cityFilter" onchange="renderDirectory()">
+              <option value="">All Locations</option>
+            </select>
           </div>
-          <select id="cityFilter" onchange="renderDirectory()">
-            <option value="">All Global Cities (105 Hubs)</option>
-          </select>
+
+          <!-- Row 2: Company, Designation, Industry Domain, Skills -->
+          <div class="filter-grid-responsive">
+            <input type="text" id="companyFilter" list="companySuggestions" placeholder="Filter by Company (e.g., Zoho, TCS, Google)" oninput="renderDirectory()" />
+            <input type="text" id="designationFilter" list="designationSuggestions" placeholder="Filter by Designation (e.g., Engineer, Manager)" oninput="renderDirectory()" />
+            <select id="domainFilter" onchange="renderDirectory()">
+              <option value="">All Industry Domains</option>
+              <option value="Software & IT">Software & IT</option>
+              <option value="AI & Data Science">AI & Data Science</option>
+              <option value="Core Electronics & Embedded">Core Electronics & Embedded</option>
+              <option value="Core Mechanical & Manufacturing">Core Mechanical & Manufacturing</option>
+              <option value="Civil & Infrastructure">Civil & Infrastructure</option>
+              <option value="Finance & FinTech">Finance & FinTech</option>
+              <option value="Management & Consulting">Management & Consulting</option>
+              <option value="Healthcare & Biotech">Healthcare & Biotech</option>
+              <option value="Higher Education & Research">Higher Education & Research</option>
+            </select>
+            <input type="text" id="skillFilter" placeholder="Filter by Skills (e.g., Python, VLSI, React)" oninput="renderDirectory()" />
+          </div>
+
+          <datalist id="companySuggestions"></datalist>
+          <datalist id="designationSuggestions"></datalist>
+
+          <!-- Row 3: Quick Boolean Toggle Chips (SOP: Mentorship, Higher Studies, Entrepreneurs, Alumni Only) -->
+          <div class="toggle-pills">
+            <button type="button" class="toggle-chip" id="chipAlumniOnly" onclick="toggleBooleanFilter('alumniOnly')">🎓 Alumni Only</button>
+            <button type="button" class="toggle-chip" id="chipMentor" onclick="toggleBooleanFilter('mentor')">🤝 Mentorship Available</button>
+            <button type="button" class="toggle-chip" id="chipHigherStudies" onclick="toggleBooleanFilter('higherStudies')">📚 Higher Studies (MS/MBA/PhD)</button>
+            <button type="button" class="toggle-chip" id="chipEntrepreneur" onclick="toggleBooleanFilter('entrepreneur')">🚀 Entrepreneurs / Founders</button>
+          </div>
+
+          <!-- Active Filter Chips Strip -->
+          <div class="active-chips-row hidden" id="activeFilterChips"></div>
         </div>
+
+        <!-- Results Toolbar: Live Count, Query Speed, Sorting & Demo Seeder -->
+        <div class="result-toolbar">
+          <div>
+            <strong id="resultCountLabel" style="color:var(--navy);">0 matching records</strong>
+            <span id="querySpeedLabel" style="font-size:11px;color:var(--green);font-weight:700;margin-left:6px;"></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <select id="sortSelect" style="width:auto;padding:6px 10px;font-size:12px;font-weight:700;" onchange="renderDirectory()">
+              <option value="newest">Sort: Recently Added</option>
+              <option value="name_asc">Sort: Name (A → Z)</option>
+              <option value="batch_desc">Sort: Batch Year (Newest)</option>
+              <option value="batch_asc">Sort: Batch Year (Oldest)</option>
+              <option value="company_asc">Sort: Company (A → Z)</option>
+            </select>
+            <button type="button" class="btn-navy" style="padding:6px 10px;font-size:11.5px;" onclick="seedDemoRecords()" title="Populate 40 realistic MSGI alumni records to test large-dataset filtering">
+              + Seed 40 Alumni (Demo)
+            </button>
+          </div>
+        </div>
+
         <div class="grid" id="directoryList"></div>
       </section>
 
+      <!-- TAB 2: INNOVATION ANALYTICS & INSIGHTS DASHBOARD (SOP PARAMETER 5) -->
+      <section id="tab-analytics" class="hidden">
+        <div class="banner">
+          <span><strong>MSGI Alumni Intelligence & Placement Analytics</strong></span>
+          <button class="btn-gold" onclick="refreshAll()">↻ Refresh Stats</button>
+        </div>
+        <div class="grid" id="analyticsGrid"></div>
+      </section>
+
+      <!-- TAB 3: CONNECTION & GROUP REQUESTS -->
       <section id="tab-requests" class="hidden">
         <div class="banner">
           <span><strong>Connection & Group Requests</strong></span>
           <button class="btn-gold" onclick="refreshAll()">↻ Refresh</button>
         </div>
-        <div class="grid" id="requestsList"></div>
+        <div class="grid-single" id="requestsList"></div>
       </section>
 
+      <!-- TAB 4: 1-TO-1 & GROUP CHATS -->
       <section id="tab-chat" class="hidden">
         <div class="chat-layout">
           <div class="chat-mode-switch">
@@ -1017,7 +1173,7 @@ HTML_APP = """<!DOCTYPE html>
 
           <div id="panel-1to1" class="chat-layout">
             <div class="banner" style="margin-bottom:0;">
-              <span><strong>1-to-1 Chat</strong> (Unlocked after Accept)</span>
+              <span><strong>1-to-1 Mentorship Chat</strong> (Unlocked after Accept)</span>
             </div>
             <div class="chat-contacts" id="chatContacts"></div>
             <div class="chat-box">
@@ -1035,7 +1191,7 @@ HTML_APP = """<!DOCTYPE html>
 
           <div id="panel-group" class="chat-layout hidden">
             <div class="banner" style="margin-bottom:0;">
-              <span><strong>MSGI Groups</strong></span>
+              <span><strong>MSGI Alumni & Department Groups</strong></span>
               <button class="btn-gold" onclick="openCreateGroupModal()">+ New Group</button>
             </div>
             <div class="chat-contacts" id="groupChips"></div>
@@ -1061,48 +1217,43 @@ HTML_APP = """<!DOCTYPE html>
         </div>
       </section>
 
+      <!-- TAB 5: REAL-TIME GLOBAL MAP -->
       <section id="tab-map" class="hidden">
         <div class="banner">
-          <span><strong>Real-Time World Map</strong> — Verified member pins</span>
+          <span><strong>Real-Time Global Alumni Map</strong> — Interactive geolocation pins</span>
           <button class="btn-gold" onclick="refreshAll()">↻ Sync Map</button>
         </div>
         <div id="worldMap"></div>
       </section>
 
+      <!-- TAB 6: JOBS, REFERRALS & BUILD PROJECTS -->
       <section id="tab-jobs" class="hidden">
         <div class="banner">
-          <span><strong>Live Jobs & Referrals</strong></span>
-          <button class="btn-gold" onclick="openModal('jobModal')">+ Post Job</button>
-        </div>
-        <div class="grid" id="jobsList"></div>
-      </section>
-
-      <section id="tab-build" class="hidden">
-        <div class="banner">
-          <span><strong>Build Projects & Campus Feed</strong></span>
-          <div style="display:flex;gap:6px;">
-            <button class="btn-gold" onclick="openModal('collabModal')">+ Project</button>
-            <button class="btn-gold" onclick="openModal('postModal')">+ Update</button>
+          <span><strong>Alumni Referrals, Jobs & Collaboration Projects</strong></span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn-gold" onclick="openModal('jobModal')">+ Post Job</button>
+            <button class="btn-navy" onclick="openModal('collabModal')">+ Project</button>
+            <button class="btn-outline" onclick="openModal('postModal')">+ Update</button>
           </div>
         </div>
-        <div class="grid" id="buildFeedList"></div>
+        <div class="grid" id="jobsAndBuildList"></div>
       </section>
     </main>
 
     <nav class="bottom-nav">
       <button class="nav-btn active" id="nav-directory" onclick="switchTab('directory')">Directory</button>
+      <button class="nav-btn" id="nav-analytics" onclick="switchTab('analytics')">Analytics</button>
       <button class="nav-btn" id="nav-requests" onclick="switchTab('requests')">Requests<span class="badge-dot hidden" id="reqBadge">0</span></button>
       <button class="nav-btn" id="nav-chat" onclick="switchTab('chat')">Chats</button>
       <button class="nav-btn" id="nav-map" onclick="switchTab('map')">Map</button>
-      <button class="nav-btn" id="nav-jobs" onclick="switchTab('jobs')">Jobs</button>
-      <button class="nav-btn" id="nav-build" onclick="switchTab('build')">Build</button>
+      <button class="nav-btn" id="nav-jobs" onclick="switchTab('jobs')">Jobs & Hub</button>
     </nav>
   </div>
 
-  <!-- MY PROFILE VIEW & EDIT MODAL -->
+  <!-- MY PROFILE EDIT MODAL -->
   <div class="modal-backdrop" id="myProfileModal">
     <div class="modal">
-      <h2>My MSGI One Profile</h2>
+      <h2>Edit My MSGI One Profile</h2>
       <form class="form-grid" onsubmit="saveMyProfile(event)">
         <div class="photo-picker-box">
           <div class="photo-preview-circle" id="editPhotoPreview">M1</div>
@@ -1116,8 +1267,7 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <input id="profName" placeholder="Full Name" required />
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="row-2">
           <select id="profInst" onchange="updateProfileDepartments()">
             <option value="MSEC">MSEC</option>
             <option value="MSSM">MSSM</option>
@@ -1127,23 +1277,52 @@ HTML_APP = """<!DOCTYPE html>
           <select id="profDept"></select>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <input id="profBatch" placeholder="Batch / Graduation Year (e.g., '30 or 2024)" required />
+        <div class="row-2">
+          <input id="profBatch" placeholder="Batch / Year (e.g., 2024)" required />
           <select id="profType">
-            <option value="Student">Student</option>
             <option value="Alumni">Alumni</option>
+            <option value="Student">Student</option>
           </select>
         </div>
 
-        <input id="profRole" placeholder="Current Job / Role & Company (e.g., Software Engineer at Zoho)" required />
-        <input id="profCity" list="citySuggestions" placeholder="Current City (e.g., Chennai, India)" required />
-        <input id="profSkills" placeholder="Skills & Expertise (e.g., Python, C, Embedded Systems, React)" />
-        <textarea id="profBio" rows="2" placeholder="About me (what you studied at MSGI, achievements, projects, or career journey)"></textarea>
-        <input id="profSocial" placeholder="LinkedIn / GitHub / Portfolio URL (optional)" />
+        <div class="row-2">
+          <input id="profDesignation" placeholder="Designation (e.g., Senior Engineer)" required />
+          <input id="profCompany" placeholder="Company / Organization" required />
+        </div>
 
-        <label class="checkbox-row">
-          <input type="checkbox" id="profMentor" /> Available for Mentorship / Referrals
-        </label>
+        <div class="row-2">
+          <select id="profDomain">
+            <option value="Software & IT">Software & IT</option>
+            <option value="AI & Data Science">AI & Data Science</option>
+            <option value="Core Electronics & Embedded">Core Electronics & Embedded</option>
+            <option value="Core Mechanical & Manufacturing">Core Mechanical & Manufacturing</option>
+            <option value="Civil & Infrastructure">Civil & Infrastructure</option>
+            <option value="Finance & FinTech">Finance & FinTech</option>
+            <option value="Management & Consulting">Management & Consulting</option>
+            <option value="Healthcare & Biotech">Healthcare & Biotech</option>
+            <option value="Higher Education & Research">Higher Education & Research</option>
+          </select>
+          <input id="profCity" list="citySuggestions" placeholder="Current City" required />
+        </div>
+
+        <input id="profSkills" placeholder="Skills (e.g., Python, Embedded, Cloud, React)" />
+        <input id="profHigherStudies" placeholder="Higher Studies (e.g., M.S. CS at TU Munich / MBA)" />
+        <textarea id="profBio" rows="2" placeholder="About me & career journey"></textarea>
+        <input id="profSocial" placeholder="LinkedIn / GitHub / Portfolio URL" />
+
+        <div class="row-2">
+          <label class="checkbox-row">
+            <input type="checkbox" id="profEntrepreneur" /> Entrepreneur / Founder
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="profMentor" /> Open to Mentorship
+          </label>
+        </div>
+
+        <select id="profVisibility">
+          <option value="connections">Contact Privacy: Show only to Accepted Connections</option>
+          <option value="public">Contact Privacy: Visible to Verified MSGI Members</option>
+        </select>
 
         <div class="error-msg" id="profError"></div>
         <div class="modal-actions">
@@ -1162,7 +1341,7 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- Delete Message / Clear Chat Dialog -->
+  <!-- DELETE / CLEAR CHAT MODAL -->
   <div class="modal-backdrop" id="deleteDialogModal">
     <div class="modal" style="max-width:360px;">
       <h2 id="deleteDialogTitle">Delete Message?</h2>
@@ -1175,13 +1354,14 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- CREATE GROUP MODAL -->
   <div class="modal-backdrop" id="createGroupModal">
     <div class="modal">
       <h2>Create New Group</h2>
       <form class="form-grid" onsubmit="createGroup(event)">
-        <input id="gName" placeholder="Group Name (e.g., MSEC IT '30 or Project Team)" required />
-        <input id="gDesc" placeholder="Group Topic / Purpose (optional)" />
-        <div style="font-size:12px;font-weight:700;color:var(--navy);">Invite Members (They will receive Accept / Reject):</div>
+        <input id="gName" placeholder="Group Name (e.g., MSEC IT Alumni Mentors)" required />
+        <input id="gDesc" placeholder="Group Topic / Purpose" />
+        <div style="font-size:12px;font-weight:700;color:var(--navy);">Invite Connected Members:</div>
         <div class="member-pick-list" id="groupMemberChecklist"></div>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('createGroupModal')">Cancel</button>
@@ -1191,12 +1371,12 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- ADD GROUP MEMBER MODAL -->
   <div class="modal-backdrop" id="addMemberModal">
     <div class="modal">
       <h2>Invite Member to Group</h2>
       <form class="form-grid" onsubmit="addMemberToActiveGroup(event)">
         <select id="addMemberSelect" required></select>
-        <div style="font-size:11.5px;color:var(--muted);">The selected member will receive a group invitation with Accept / Reject options in their Requests tab.</div>
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('addMemberModal')">Cancel</button>
           <button type="submit" class="btn-save">Send Group Invite</button>
@@ -1205,19 +1385,20 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- JOB MODAL -->
   <div class="modal-backdrop" id="jobModal">
     <div class="modal">
-      <h2>Post Live Job / Internship</h2>
+      <h2>Post Live Job / Alumni Referral</h2>
       <form class="form-grid" onsubmit="saveJob(event)">
-        <input id="jTitle" placeholder="Job Role (e.g., Python Backend Intern)" required />
+        <input id="jTitle" placeholder="Job Role (e.g., Software Engineer / Intern)" required />
         <input id="jCompany" placeholder="Company Name" required />
         <input id="jLocation" list="citySuggestions" placeholder="Location (e.g., Chennai, India)" required />
         <select id="jType">
+          <option value="Alumni Referral">Alumni Referral</option>
           <option value="Full-Time">Full-Time</option>
           <option value="Internship">Internship</option>
-          <option value="Alumni Referral">Alumni Referral</option>
         </select>
-        <input id="jApply" placeholder="Apply Link or Instructions" required />
+        <input id="jApply" placeholder="Apply Link or Referral Instructions" required />
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('jobModal')">Cancel</button>
           <button type="submit" class="btn-save">Publish Job</button>
@@ -1226,14 +1407,15 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- COLLABORATION MODAL -->
   <div class="modal-backdrop" id="collabModal">
     <div class="modal">
-      <h2>Post Collaboration Project</h2>
+      <h2>Post Industry / Student Project</h2>
       <form class="form-grid" onsubmit="saveCollab(event)">
         <input id="cTitle" placeholder="Project Title" required />
-        <input id="cCat" placeholder="Category (e.g., IoT / AI / Web)" required />
+        <input id="cCat" placeholder="Domain (e.g., Embedded IoT / AI / FinTech)" required />
         <textarea id="cDesc" rows="3" placeholder="Project details..." required></textarea>
-        <input id="cSkills" placeholder="Skills needed (e.g., Python, C)" required />
+        <input id="cSkills" placeholder="Skills needed (e.g., Python, C, ESP32)" required />
         <div class="modal-actions">
           <button type="button" class="btn-cancel" onclick="closeModal('collabModal')">Cancel</button>
           <button type="submit" class="btn-save">Publish Project</button>
@@ -1242,13 +1424,14 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- POST MODAL -->
   <div class="modal-backdrop" id="postModal">
     <div class="modal">
-      <h2>Share Community Update</h2>
+      <h2>Share Alumni / Campus Update</h2>
       <form class="form-grid" onsubmit="savePost(event)">
         <select id="pBadge">
-          <option value="Community Update">Community Update</option>
           <option value="Referral Alert">Referral Alert</option>
+          <option value="Alumni Milestone">Alumni Milestone</option>
           <option value="Campus Event">Campus Event</option>
         </select>
         <textarea id="pContent" rows="3" placeholder="Write your update..." required></textarea>
@@ -1324,8 +1507,7 @@ HTML_APP = """<!DOCTYPE html>
     function updateRegDepartments() {
       const inst = document.getElementById('regInst').value;
       const depts = INST_DEPARTMENTS[inst] || getAllUniqueDepartments();
-      const sel = document.getElementById('regDept');
-      sel.innerHTML = depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
+      document.getElementById('regDept').innerHTML = depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
     }
 
     function updateProfileDepartments(selectedDept = '') {
@@ -1333,9 +1515,7 @@ HTML_APP = """<!DOCTYPE html>
       const depts = INST_DEPARTMENTS[inst] || getAllUniqueDepartments();
       const sel = document.getElementById('profDept');
       sel.innerHTML = depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
-      if (selectedDept && depts.some(d => d.value === selectedDept)) {
-        sel.value = selectedDept;
-      }
+      if (selectedDept && depts.some(d => d.value === selectedDept)) sel.value = selectedDept;
     }
 
     function updateFilterDepartments() {
@@ -1346,17 +1526,19 @@ HTML_APP = """<!DOCTYPE html>
       const topLabel = inst ? `All ${inst} Departments` : 'All Departments';
       sel.innerHTML = `<option value="">${topLabel}</option>` +
         depts.map(d => `<option value="${d.value}">${d.label}</option>`).join('');
-      if (depts.some(d => d.value === prev)) {
-        sel.value = prev;
-      } else {
-        sel.value = '';
-      }
+      sel.value = depts.some(d => d.value === prev) ? prev : '';
     }
 
     function normalizeBatchCode(raw) {
       const cleaned = (raw || '').replace(/[^0-9]/g, '');
       if (!cleaned) return (raw || '').trim().toUpperCase();
       return cleaned.length >= 2 ? cleaned.slice(-2) : cleaned;
+    }
+
+    function normalizeBatchFullYear(raw) {
+      const code = normalizeBatchCode(raw);
+      if (/^\d{2}$/.test(code)) return parseInt('20' + code, 10);
+      return 0;
     }
 
     function formatYearDisplay(raw) {
@@ -1373,7 +1555,7 @@ HTML_APP = """<!DOCTYPE html>
       members.forEach(m => {
         const code = normalizeBatchCode(m.batch);
         if (code && !mapByCode.has(code)) {
-          const label = /^\d{2}$/.test(code) ? `Batch '${code} (20${code})` : `Batch ${m.batch}`;
+          const label = /^\d{2}$/.test(code) ? `Batch 20${code} ('${code})` : `Batch ${m.batch}`;
           mapByCode.set(code, label);
         }
       });
@@ -1385,11 +1567,14 @@ HTML_APP = """<!DOCTYPE html>
 
       sel.innerHTML = `<option value="">All Batch / Years</option>` +
         entries.map(([code, label]) => `<option value="${code}">${label}</option>`).join('');
-      if (mapByCode.has(currentVal)) {
-        sel.value = currentVal;
-      } else {
-        sel.value = '';
-      }
+      sel.value = mapByCode.has(currentVal) ? currentVal : '';
+    }
+
+    function updateAutocompleteSuggestions() {
+      const companies = Array.from(new Set(members.map(m => m.company).filter(Boolean))).sort();
+      const designations = Array.from(new Set(members.map(m => m.designation).filter(Boolean))).sort();
+      document.getElementById('companySuggestions').innerHTML = companies.map(c => `<option value="${c}">`).join('');
+      document.getElementById('designationSuggestions').innerHTML = designations.map(d => `<option value="${d}">`).join('');
     }
 
     function onInstFilterChange() {
@@ -1419,6 +1604,65 @@ HTML_APP = """<!DOCTYPE html>
     let regPhotoDataUrl = '';
     let editPhotoDataUrl = '';
 
+    // SOP FILTER STATE
+    let filterLogic = 'AND';
+    let boolFilters = {
+      alumniOnly: false,
+      mentor: false,
+      higherStudies: false,
+      entrepreneur: false
+    };
+
+    function setFilterLogic(mode) {
+      filterLogic = mode;
+      document.getElementById('logicAndBtn').classList.toggle('active', mode === 'AND');
+      document.getElementById('logicOrBtn').classList.toggle('active', mode === 'OR');
+      renderDirectory();
+    }
+
+    function toggleBooleanFilter(key) {
+      boolFilters[key] = !boolFilters[key];
+      const mapBtn = {
+        alumniOnly: 'chipAlumniOnly',
+        mentor: 'chipMentor',
+        higherStudies: 'chipHigherStudies',
+        entrepreneur: 'chipEntrepreneur'
+      };
+      document.getElementById(mapBtn[key]).classList.toggle('active', boolFilters[key]);
+      renderDirectory();
+    }
+
+    function resetAllFilters() {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('instFilter').value = '';
+      updateFilterDepartments();
+      document.getElementById('batchFilter').value = '';
+      document.getElementById('cityFilter').value = '';
+      document.getElementById('companyFilter').value = '';
+      document.getElementById('designationFilter').value = '';
+      document.getElementById('domainFilter').value = '';
+      document.getElementById('skillFilter').value = '';
+      boolFilters = { alumniOnly: false, mentor: false, higherStudies: false, entrepreneur: false };
+      ['chipAlumniOnly', 'chipMentor', 'chipHigherStudies', 'chipEntrepreneur'].forEach(id => {
+        document.getElementById(id).classList.remove('active');
+      });
+      setFilterLogic('AND');
+    }
+
+    function clearSingleFilter(type) {
+      if (type === 'search') document.getElementById('searchInput').value = '';
+      if (type === 'inst') { document.getElementById('instFilter').value = ''; updateFilterDepartments(); }
+      if (type === 'dept') document.getElementById('deptFilter').value = '';
+      if (type === 'batch') document.getElementById('batchFilter').value = '';
+      if (type === 'city') document.getElementById('cityFilter').value = '';
+      if (type === 'company') document.getElementById('companyFilter').value = '';
+      if (type === 'designation') document.getElementById('designationFilter').value = '';
+      if (type === 'domain') document.getElementById('domainFilter').value = '';
+      if (type === 'skill') document.getElementById('skillFilter').value = '';
+      if (type in boolFilters) toggleBooleanFilter(type);
+      renderDirectory();
+    }
+
     function compressImageToDataUrl(file, maxSize = 260) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -1426,17 +1670,11 @@ HTML_APP = """<!DOCTYPE html>
           const img = new Image();
           img.onload = () => {
             const canvas = document.createElement('canvas');
-            let w = img.width;
-            let h = img.height;
-            if (w > h) {
-              if (w > maxSize) { h = Math.round(h * maxSize / w); w = maxSize; }
-            } else {
-              if (h > maxSize) { w = Math.round(w * maxSize / h); h = maxSize; }
-            }
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
+            let w = img.width, h = img.height;
+            if (w > h) { if (w > maxSize) { h = Math.round(h * maxSize / w); w = maxSize; } }
+            else { if (h > maxSize) { w = Math.round(w * maxSize / h); h = maxSize; } }
+            canvas.width = w; canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
             resolve(canvas.toDataURL('image/jpeg', 0.82));
           };
           img.onerror = reject;
@@ -1462,7 +1700,7 @@ HTML_APP = """<!DOCTYPE html>
           document.getElementById('editRemovePhotoBtn').classList.remove('hidden');
         }
       } catch (e) {
-        alert('Could not load selected image. Please try another photo.');
+        alert('Could not load selected image.');
       }
     }
 
@@ -1481,9 +1719,7 @@ HTML_APP = """<!DOCTYPE html>
     }
 
     function renderAvatarInner(member) {
-      if (member && member.photo_url) {
-        return `<img src="${member.photo_url}" alt="${member.name}" />`;
-      }
+      if (member && member.photo_url) return `<img src="${member.photo_url}" alt="${member.name}" />`;
       return member ? initials(member.name) : 'M1';
     }
 
@@ -1494,13 +1730,18 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('profInst').value = currentUser.institution || 'MSEC';
       updateProfileDepartments(currentUser.department || '');
       document.getElementById('profBatch').value = currentUser.batch || '';
-      document.getElementById('profType').value = currentUser.member_type || 'Student';
-      document.getElementById('profRole').value = currentUser.role_org || '';
+      document.getElementById('profType').value = currentUser.member_type || 'Alumni';
+      document.getElementById('profDesignation').value = currentUser.designation || '';
+      document.getElementById('profCompany').value = currentUser.company || '';
+      document.getElementById('profDomain').value = currentUser.industry_domain || 'Software & IT';
       document.getElementById('profCity').value = currentUser.city || '';
       document.getElementById('profSkills').value = currentUser.skills || '';
+      document.getElementById('profHigherStudies').value = currentUser.higher_studies || '';
       document.getElementById('profBio').value = currentUser.bio || '';
       document.getElementById('profSocial').value = currentUser.social_link || '';
+      document.getElementById('profEntrepreneur').checked = Boolean(currentUser.is_entrepreneur);
       document.getElementById('profMentor').checked = Boolean(currentUser.mentor_available);
+      document.getElementById('profVisibility').value = currentUser.contact_visibility || 'connections';
 
       editPhotoDataUrl = currentUser.photo_url || '';
       const preview = document.getElementById('editPhotoPreview');
@@ -1520,6 +1761,9 @@ HTML_APP = """<!DOCTYPE html>
       const err = document.getElementById('profError');
       err.style.display = 'none';
 
+      const desig = document.getElementById('profDesignation').value.trim();
+      const comp = document.getElementById('profCompany').value.trim();
+
       const res = await fetch(`/api/members/${currentUser.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -1529,9 +1773,15 @@ HTML_APP = """<!DOCTYPE html>
           department: document.getElementById('profDept').value,
           batch: document.getElementById('profBatch').value,
           member_type: document.getElementById('profType').value,
-          role_org: document.getElementById('profRole').value,
+          role_org: `${desig} at ${comp}`,
+          company: comp,
+          designation: desig,
+          industry_domain: document.getElementById('profDomain').value,
+          higher_studies: document.getElementById('profHigherStudies').value,
+          is_entrepreneur: document.getElementById('profEntrepreneur').checked,
           city: document.getElementById('profCity').value,
           mentor_available: document.getElementById('profMentor').checked,
+          contact_visibility: document.getElementById('profVisibility').value,
           photo_url: editPhotoDataUrl,
           bio: document.getElementById('profBio').value,
           skills: document.getElementById('profSkills').value,
@@ -1563,46 +1813,51 @@ HTML_APP = """<!DOCTYPE html>
 
       const deptFull = getDepartmentLabel(m.institution, m.department);
       const yearText = formatYearDisplay(m.batch);
-      const yearLabel = m.member_type.toLowerCase() === 'alumni' ? 'Graduated / Finished Year' : 'Batch / Expected Graduation Year';
+      const conn = getConnectionStatus(m.id);
+      const canSeeContact = m.contact_visibility === 'public' || conn.status === 'accepted';
 
       document.getElementById('memberDetailContent').innerHTML = `
         <div class="profile-hero-card">
           <div class="profile-big-avatar">${renderAvatarInner(m)}</div>
           <div style="font-size:18px;font-weight:800;color:var(--navy);">${m.name}</div>
           <div style="font-size:12.5px;font-weight:700;color:var(--gold-dark);margin-top:2px;">${m.institution} • ${m.member_type}</div>
-          <div style="margin-top:6px;">${renderProofBadge(m)}</div>
+          <div class="badge-strip" style="justify-content:center;">
+            <span class="mini-tag verified">✓ ${m.auth_provider} Verified</span>
+            <span class="mini-tag">${m.industry_domain}</span>
+            ${m.is_entrepreneur ? '<span class="mini-tag founder">🚀 Entrepreneur / Founder</span>' : ''}
+          </div>
         </div>
         <div class="profile-detail-list">
           <div class="profile-detail-row">
-            <div class="profile-detail-label">Current Job / Role & Company</div>
-            <div class="profile-detail-val">${m.role_org}</div>
+            <div class="profile-detail-label">Designation & Company</div>
+            <div class="profile-detail-val">${m.designation} • ${m.company}</div>
           </div>
           <div class="profile-detail-row">
-            <div class="profile-detail-label">Studied at MSGI (${m.institution})</div>
-            <div class="profile-detail-val">${deptFull}</div>
+            <div class="profile-detail-label">Institution & Department</div>
+            <div class="profile-detail-val">${deptFull} (${yearText})</div>
           </div>
           <div class="profile-detail-row">
-            <div class="profile-detail-label">${yearLabel}</div>
-            <div class="profile-detail-val">${yearText}</div>
-          </div>
-          <div class="profile-detail-row">
-            <div class="profile-detail-label">Current Location</div>
+            <div class="profile-detail-label">Location</div>
             <div class="profile-detail-val">${m.city}</div>
           </div>
+          ${m.higher_studies ? `
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Higher Studies</div>
+            <div class="profile-detail-val">${m.higher_studies}</div>
+          </div>` : ''}
           ${m.skills ? `
           <div class="profile-detail-row">
             <div class="profile-detail-label">Skills & Expertise</div>
             <div class="profile-detail-val">${m.skills}</div>
           </div>` : ''}
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">Contact & Privacy Status</div>
+            <div class="profile-detail-val">${canSeeContact ? m.public_contact : '🔒 Protected (Accept connection request to unlock)'}</div>
+          </div>
           ${m.bio ? `
           <div class="profile-detail-row">
             <div class="profile-detail-label">About / Journey</div>
             <div class="profile-detail-val" style="font-weight:500;">${m.bio}</div>
-          </div>` : ''}
-          ${m.social_link ? `
-          <div class="profile-detail-row">
-            <div class="profile-detail-label">Profile Link</div>
-            <div class="profile-detail-val"><a href="${m.social_link.startsWith('http') ? m.social_link : 'https://' + m.social_link}" target="_blank" style="color:#1d4ed8;">${m.social_link}</a></div>
           </div>` : ''}
           <div class="profile-detail-row">
             <div class="profile-detail-label">Mentorship & Referrals</div>
@@ -1621,24 +1876,34 @@ HTML_APP = """<!DOCTYPE html>
     }
 
     function switchAuthMode(mode) {
+      closeForgotPasswordPage(false);
       const isSignIn = mode === 'signin';
-      const isRegister = mode === 'register';
-      const isForgot = mode === 'forgot';
-
       document.getElementById('tabBtnSignIn').classList.toggle('active', isSignIn);
-      document.getElementById('tabBtnRegister').classList.toggle('active', isRegister);
+      document.getElementById('tabBtnRegister').classList.toggle('active', !isSignIn);
       document.getElementById('signInForm').classList.toggle('hidden', !isSignIn);
-      document.getElementById('registerForm').classList.toggle('hidden', !isRegister);
-      document.getElementById('forgotForm').classList.toggle('hidden', !isForgot);
-
+      document.getElementById('registerForm').classList.toggle('hidden', isSignIn);
       document.getElementById('loginError').style.display = 'none';
-      document.getElementById('loginSuccess').style.display = 'none';
       document.getElementById('registerError').style.display = 'none';
-      document.getElementById('forgotError').style.display = 'none';
+    }
 
-      if (isForgot) {
-        const typedId = document.getElementById('loginId').value.trim();
-        if (typedId) document.getElementById('forgotId').value = typedId;
+    function openForgotPasswordPage() {
+      document.getElementById('authTabsBar').classList.add('hidden');
+      document.getElementById('signInForm').classList.add('hidden');
+      document.getElementById('registerForm').classList.add('hidden');
+      document.getElementById('forgotPasswordForm').classList.remove('hidden');
+      const typedLogin = document.getElementById('loginId').value.trim();
+      if (typedLogin) document.getElementById('forgotIdInput').value = typedLogin;
+      document.getElementById('forgotError').style.display = 'none';
+    }
+
+    function closeForgotPasswordPage(restoreSignIn = true) {
+      document.getElementById('forgotPasswordForm').classList.add('hidden');
+      document.getElementById('authTabsBar').classList.remove('hidden');
+      if (restoreSignIn) {
+        document.getElementById('tabBtnSignIn').classList.add('active');
+        document.getElementById('tabBtnRegister').classList.remove('active');
+        document.getElementById('signInForm').classList.remove('hidden');
+        document.getElementById('registerForm').classList.add('hidden');
       }
     }
 
@@ -1649,19 +1914,46 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('provApple').classList.toggle('selected', provider === 'Apple ID');
 
       let placeholder = 'Enter your Gmail (e.g., arjun.kumar@gmail.com)';
-      if (provider === 'GitHub') placeholder = 'Enter GitHub username or link (e.g., arjunkumar-dev)';
-      if (provider === 'Apple ID') placeholder = 'Enter your Apple ID email (e.g., arjun@icloud.com)';
+      if (provider === 'GitHub') placeholder = 'Enter GitHub username or link';
+      if (provider === 'Apple ID') placeholder = 'Enter your Apple ID email';
 
       document.getElementById('loginId').placeholder = placeholder;
       document.getElementById('regId').placeholder = placeholder;
-      document.getElementById('forgotId').placeholder = placeholder;
+      document.getElementById('forgotIdInput').placeholder = placeholder;
+    }
+
+    async function handleForgotPasswordReset(e) {
+      e.preventDefault();
+      const err = document.getElementById('forgotError');
+      err.style.display = 'none';
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auth_provider: selectedProvider,
+          auth_identifier: document.getElementById('forgotIdInput').value,
+          name: document.getElementById('forgotNameInput').value,
+          institution: document.getElementById('forgotInstInput').value,
+          new_password: document.getElementById('forgotNewPassword').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        err.textContent = data.detail || 'Could not reset password.';
+        err.style.display = 'block';
+        return;
+      }
+      e.target.reset();
+      closeForgotPasswordPage(true);
+      currentUser = data;
+      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
+      enterApp();
     }
 
     async function handleLogin(e) {
       e.preventDefault();
       const err = document.getElementById('loginError');
       err.style.display = 'none';
-
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1671,46 +1963,14 @@ HTML_APP = """<!DOCTYPE html>
           password: document.getElementById('loginPassword').value
         })
       });
-
       if (!res.ok) {
         const data = await res.json();
-        err.textContent = data.detail || 'Account not found or wrong password.';
+        err.textContent = data.detail || 'Invalid credentials.';
         err.style.display = 'block';
         return;
       }
-
       currentUser = await res.json();
       localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
-      enterApp();
-    }
-
-    async function handleForgotPassword(e) {
-      e.preventDefault();
-      const err = document.getElementById('forgotError');
-      err.style.display = 'none';
-
-      const res = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          auth_provider: selectedProvider,
-          auth_identifier: document.getElementById('forgotId').value,
-          name: document.getElementById('forgotName').value,
-          institution: document.getElementById('forgotInst').value,
-          new_password: document.getElementById('forgotNewPassword').value
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        err.textContent = data.detail || 'Could not reset password.';
-        err.style.display = 'block';
-        return;
-      }
-
-      currentUser = data;
-      localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
-      e.target.reset();
       enterApp();
     }
 
@@ -1718,6 +1978,8 @@ HTML_APP = """<!DOCTYPE html>
       e.preventDefault();
       const err = document.getElementById('registerError');
       err.style.display = 'none';
+      const desig = document.getElementById('regDesignation').value.trim();
+      const comp = document.getElementById('regCompany').value.trim();
 
       const res = await fetch('/api/auth/register', {
         method: 'POST',
@@ -1731,30 +1993,43 @@ HTML_APP = """<!DOCTYPE html>
           department: document.getElementById('regDept').value,
           batch: document.getElementById('regBatch').value,
           member_type: document.getElementById('regType').value,
-          role_org: document.getElementById('regRole').value,
+          role_org: `${desig} at ${comp}`,
+          company: comp,
+          designation: desig,
+          industry_domain: document.getElementById('regDomain').value,
+          higher_studies: document.getElementById('regHigherStudies').value,
+          is_entrepreneur: document.getElementById('regEntrepreneur').checked,
           city: document.getElementById('regCity').value,
           mentor_available: document.getElementById('regMentor').checked,
+          contact_visibility: document.getElementById('regVisibility').value,
+          privacy_consent: document.getElementById('regConsent').checked,
+          skills: document.getElementById('regSkills').value,
           photo_url: regPhotoDataUrl
         })
       });
-
       if (!res.ok) {
         const data = await res.json();
         err.textContent = data.detail || 'Registration failed.';
         err.style.display = 'block';
         return;
       }
-
       clearSelectedPhoto('reg');
       currentUser = await res.json();
       localStorage.setItem('msgi_logged_user', JSON.stringify(currentUser));
       enterApp();
     }
 
+    async function seedDemoRecords() {
+      const res = await fetch('/api/seed-demo', { method: 'POST' });
+      const data = await res.json();
+      await refreshAll();
+      alert(`Loaded ${data.inserted} verified MSGI alumni records for filtering & analytics demonstration!`);
+    }
+
     function updateLoggedUserHeader() {
       if (!currentUser) return;
       document.getElementById('loggedUserName').textContent = `${currentUser.name} (${currentUser.institution} ${currentUser.batch})`;
-      document.getElementById('loggedUserSub').textContent = `${currentUser.role_org} • ${currentUser.city}`;
+      document.getElementById('loggedUserSub').textContent = `${currentUser.designation} • ${currentUser.company} • ${currentUser.city}`;
       document.getElementById('loggedUserBadge').textContent = `✓ ${currentUser.auth_provider} Verified`;
       document.getElementById('topProfileAvatar').innerHTML = renderAvatarInner(currentUser);
       document.getElementById('bannerUserAvatar').innerHTML = renderAvatarInner(currentUser);
@@ -1781,11 +2056,12 @@ HTML_APP = """<!DOCTYPE html>
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
     function switchTab(tab) {
-      ['directory', 'requests', 'chat', 'map', 'jobs', 'build'].forEach(t => {
+      ['directory', 'analytics', 'requests', 'chat', 'map', 'jobs'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
         document.getElementById('nav-' + t).classList.toggle('active', t === tab);
       });
       if (tab === 'map') initOrUpdateMap();
+      if (tab === 'analytics') renderAnalytics();
       if (tab === 'chat') {
         if (chatMode === '1to1') loadPrivateMessages();
         else loadGroupMessages();
@@ -1861,16 +2137,6 @@ HTML_APP = """<!DOCTYPE html>
       switchChatMode('1to1');
     }
 
-    function renderProofBadge(m) {
-      if (m.auth_provider === 'GitHub') {
-        return `<span class="proof-badge github">✓ GitHub Verified</span>`;
-      }
-      if (m.auth_provider === 'Apple ID') {
-        return `<span class="proof-badge apple"> Apple ID Verified</span>`;
-      }
-      return `<span class="proof-badge">✓ Gmail Verified</span>`;
-    }
-
     function renderActionButton(m) {
       if (!currentUser) return '';
       if (m.id === currentUser.id) {
@@ -1892,43 +2158,115 @@ HTML_APP = """<!DOCTYPE html>
       return '';
     }
 
+    /* SOP PARAMETER 1 & 2: MULTI-CRITERIA AND/OR FILTERING, SORTING & PERFORMANCE TIMER */
     function renderDirectory() {
-      const q = document.getElementById('searchInput').value.toLowerCase();
+      const t0 = performance.now();
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
       const inst = document.getElementById('instFilter').value;
       const dept = document.getElementById('deptFilter').value;
       const batchVal = document.getElementById('batchFilter').value;
-      const cityVal = document.getElementById('cityFilter').value.toLowerCase();
+      const cityVal = document.getElementById('cityFilter').value.trim().toLowerCase();
+      const companyVal = document.getElementById('companyFilter').value.trim().toLowerCase();
+      const desigVal = document.getElementById('designationFilter').value.trim().toLowerCase();
+      const domainVal = document.getElementById('domainFilter').value;
+      const skillVal = document.getElementById('skillFilter').value.trim().toLowerCase();
+      const sortMode = document.getElementById('sortSelect').value;
+
+      // Build active filter chips for clarity
+      const chips = [];
+      if (q) chips.push({ key: 'search', label: `Keyword: "${q}"` });
+      if (inst) chips.push({ key: 'inst', label: `Institution: ${inst}` });
+      if (dept) chips.push({ key: 'dept', label: `Dept: ${dept}` });
+      if (batchVal) chips.push({ key: 'batch', label: `Batch: '${batchVal}` });
+      if (cityVal) chips.push({ key: 'city', label: `Location: ${cityVal}` });
+      if (companyVal) chips.push({ key: 'company', label: `Company: ${companyVal}` });
+      if (desigVal) chips.push({ key: 'designation', label: `Role: ${desigVal}` });
+      if (domainVal) chips.push({ key: 'domain', label: `Domain: ${domainVal}` });
+      if (skillVal) chips.push({ key: 'skill', label: `Skill: ${skillVal}` });
+      if (boolFilters.alumniOnly) chips.push({ key: 'alumniOnly', label: 'Alumni Only' });
+      if (boolFilters.mentor) chips.push({ key: 'mentor', label: 'Mentorship Available' });
+      if (boolFilters.higherStudies) chips.push({ key: 'higherStudies', label: 'Higher Studies' });
+      if (boolFilters.entrepreneur) chips.push({ key: 'entrepreneur', label: 'Entrepreneurs' });
+
+      const chipsEl = document.getElementById('activeFilterChips');
+      if (chips.length > 0) {
+        chipsEl.classList.remove('hidden');
+        chipsEl.innerHTML = `<span style="font-size:11px;font-weight:800;color:var(--muted);">Active (${filterLogic}):</span>` +
+          chips.map(c => `<span class="active-filter-chip">${c.label} <button onclick="clearSingleFilter('${c.key}')">✕</button></span>`).join('');
+      } else {
+        chipsEl.classList.add('hidden');
+      }
 
       const filtered = members.filter(m => {
-        const matchQ = !q ||
-          m.name.toLowerCase().includes(q) ||
-          m.role_org.toLowerCase().includes(q) ||
-          m.city.toLowerCase().includes(q) ||
-          m.batch.toLowerCase().includes(q) ||
-          (m.skills || '').toLowerCase().includes(q);
-        const matchInst = !inst || m.institution === inst;
-        const matchDept = !dept || m.department === dept;
-        const matchBatch = !batchVal || normalizeBatchCode(m.batch) === batchVal;
-        const matchCity = !cityVal || m.city.toLowerCase().includes(cityVal);
-        return matchQ && matchInst && matchDept && matchBatch && matchCity;
+        const checks = [];
+
+        if (q) {
+          const hay = [
+            m.name, m.institution, m.department, m.batch, m.company, m.designation,
+            m.role_org, m.industry_domain, m.city, m.skills, m.higher_studies, m.bio
+          ].join(' ').toLowerCase();
+          checks.push(hay.includes(q));
+        }
+        if (inst) checks.push(m.institution === inst);
+        if (dept) checks.push(m.department === dept);
+        if (batchVal) checks.push(normalizeBatchCode(m.batch) === batchVal);
+        if (cityVal) checks.push((m.city || '').toLowerCase().includes(cityVal));
+        if (companyVal) checks.push((m.company || '').toLowerCase().includes(companyVal));
+        if (desigVal) checks.push((m.designation || '').toLowerCase().includes(desigVal));
+        if (domainVal) checks.push(m.industry_domain === domainVal);
+        if (skillVal) checks.push((m.skills || '').toLowerCase().includes(skillVal));
+        if (boolFilters.alumniOnly) checks.push((m.member_type || '').toLowerCase() === 'alumni');
+        if (boolFilters.mentor) checks.push(Boolean(m.mentor_available));
+        if (boolFilters.higherStudies) checks.push(Boolean((m.higher_studies || '').trim()));
+        if (boolFilters.entrepreneur) checks.push(Boolean(m.is_entrepreneur));
+
+        if (checks.length === 0) return true;
+        return filterLogic === 'AND' ? checks.every(Boolean) : checks.some(Boolean);
       });
 
+      // Sorting
+      filtered.sort((a, b) => {
+        if (sortMode === 'name_asc') return a.name.localeCompare(b.name);
+        if (sortMode === 'batch_desc') return normalizeBatchFullYear(b.batch) - normalizeBatchFullYear(a.batch);
+        if (sortMode === 'batch_asc') return normalizeBatchFullYear(a.batch) - normalizeBatchFullYear(b.batch);
+        if (sortMode === 'company_asc') return (a.company || '').localeCompare(b.company || '');
+        return b.id - a.id;
+      });
+
+      const elapsed = Math.max(0.1, (performance.now() - t0)).toFixed(1);
+      document.getElementById('resultCountLabel').textContent = `Showing ${filtered.length} of ${members.length} verified records`;
+      document.getElementById('querySpeedLabel').textContent = `⚡ Filtered in ${elapsed} ms`;
+
       const list = document.getElementById('directoryList');
-      list.innerHTML = filtered.length ? filtered.map(m => `
+      list.innerHTML = filtered.length ? filtered.map(m => {
+        const skillTags = (m.skills || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 3);
+        return `
         <div class="card">
-          <div class="card-top">
-            <div class="avatar" onclick="openMemberProfile(${m.id})" title="View ${m.name}'s Profile">${renderAvatarInner(m)}</div>
-            <div class="member-info">
-              <div class="member-name" onclick="openMemberProfile(${m.id})">${m.name}</div>
-              <div class="member-sub">${m.institution} • ${m.department} ${m.batch}</div>
-              ${renderProofBadge(m)}
+          <div>
+            <div class="card-top">
+              <div class="avatar" onclick="openMemberProfile(${m.id})">${renderAvatarInner(m)}</div>
+              <div class="member-info">
+                <div class="member-name" onclick="openMemberProfile(${m.id})">${m.name}</div>
+                <div class="member-sub">${m.institution} • ${m.department} • Batch ${m.batch}</div>
+              </div>
+              <span class="role-pill ${m.member_type.toLowerCase() === 'alumni' ? 'alumni' : ''}">${m.member_type}</span>
             </div>
-            <span class="role-pill ${m.member_type.toLowerCase() === 'alumni' ? 'alumni' : ''}">${m.member_type}</span>
+
+            <div class="badge-strip">
+              <span class="mini-tag verified">✓ ${m.auth_provider}</span>
+              <span class="mini-tag">${m.industry_domain}</span>
+              ${m.is_entrepreneur ? '<span class="mini-tag founder">🚀 Founder</span>' : ''}
+              ${m.higher_studies ? `<span class="mini-tag studies">📚 ${m.higher_studies}</span>` : ''}
+            </div>
+
+            <div class="meta">
+              <div><strong>Designation:</strong> ${m.designation}</div>
+              <div><strong>Company:</strong> ${m.company}</div>
+              <div><strong>Location:</strong> ${m.city}</div>
+              ${skillTags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">${skillTags.map(s => `<span class="mini-tag skill">${s}</span>`).join('')}</div>` : ''}
+            </div>
           </div>
-          <div class="meta">
-            <div><strong>Role/Org:</strong> ${m.role_org}</div>
-            <div><strong>Location:</strong> ${m.city}</div>
-          </div>
+
           <div class="card-footer">
             <span class="${m.mentor_available ? 'mentor-tag' : ''}" style="cursor:pointer;" onclick="openMemberProfile(${m.id})">
               ${m.mentor_available ? '✓ Mentor Available' : 'View Full Profile →'}
@@ -1936,7 +2274,77 @@ HTML_APP = """<!DOCTYPE html>
             ${renderActionButton(m)}
           </div>
         </div>
-      `).join('') : `<div class="card" style="text-align:center;padding:22px;color:var(--muted);">No members match the selected Institution, Department, Batch/Year, or City filter.</div>`;
+      `;
+      }).join('') : `
+        <div class="card" style="grid-column:1/-1;text-align:center;padding:28px;">
+          <div style="font-size:15px;font-weight:800;color:var(--navy);margin-bottom:6px;">No alumni records match your current ${filterLogic} filter criteria</div>
+          <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">Try switching to <strong>Match ANY (OR)</strong> mode or reset filters to view all members.</div>
+          <button type="button" class="btn-gold" onclick="resetAllFilters()">↺ Reset All Filters</button>
+        </div>
+      `;
+    }
+
+    /* SOP PARAMETER 5: REAL-TIME ANALYTICS DASHBOARD */
+    function renderAnalytics() {
+      const grid = document.getElementById('analyticsGrid');
+      const total = Math.max(1, members.length);
+
+      function buildBarCard(title, countsObj) {
+        const entries = Object.entries(countsObj).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        const maxVal = entries.length ? entries[0][1] : 1;
+        return `
+          <div class="card">
+            <div style="font-size:14.5px;font-weight:800;color:var(--navy);margin-bottom:12px;">${title}</div>
+            ${entries.length ? entries.map(([label, cnt]) => {
+              const pct = Math.round((cnt / maxVal) * 100);
+              const share = Math.round((cnt / total) * 100);
+              return `
+                <div class="bar-row">
+                  <div class="bar-label"><span>${label}</span><span>${cnt} (${share}%)</span></div>
+                  <div class="bar-track"><div class="bar-fill" style="width:${pct}%;"></div></div>
+                </div>`;
+            }).join('') : '<div style="font-size:12px;color:var(--muted);">No data yet</div>'}
+          </div>`;
+      }
+
+      const byInst = {};
+      const byDomain = {};
+      const byCompany = {};
+      const byCity = {};
+
+      members.forEach(m => {
+        byInst[m.institution] = (byInst[m.institution] || 0) + 1;
+        byDomain[m.industry_domain] = (byDomain[m.industry_domain] || 0) + 1;
+        if (m.company && m.company !== 'MSGI Campus') {
+          byCompany[m.company] = (byCompany[m.company] || 0) + 1;
+        }
+        const cityShort = (m.city || '').split(',')[0].trim();
+        if (cityShort) byCity[cityShort] = (byCity[cityShort] || 0) + 1;
+      });
+
+      const alumniCount = members.filter(m => m.member_type === 'Alumni').length;
+      const studentCount = members.filter(m => m.member_type === 'Student').length;
+      const mentorCount = members.filter(m => m.mentor_available).length;
+      const founderCount = members.filter(m => m.is_entrepreneur).length;
+      const higherEdCount = members.filter(m => (m.higher_studies || '').trim()).length;
+
+      const summaryCard = `
+        <div class="card">
+          <div style="font-size:14.5px;font-weight:800;color:var(--navy);margin-bottom:10px;">MSGI Outcome & Engagement Metrics</div>
+          <div class="profile-detail-list">
+            <div class="profile-detail-row"><div class="profile-detail-label">Alumni vs. Current Students</div><div class="profile-detail-val">${alumniCount} Alumni • ${studentCount} Students</div></div>
+            <div class="profile-detail-row"><div class="profile-detail-label">Active Alumni Mentors</div><div class="profile-detail-val" style="color:var(--green);">${mentorCount} Verified Mentors Ready</div></div>
+            <div class="profile-detail-row"><div class="profile-detail-label">Entrepreneurs & Startup Founders</div><div class="profile-detail-val" style="color:var(--purple);">${founderCount} Founders</div></div>
+            <div class="profile-detail-row"><div class="profile-detail-label">Higher Studies (MS / MBA / PhD)</div><div class="profile-detail-val" style="color:var(--blue);">${higherEdCount} Scholars</div></div>
+          </div>
+        </div>`;
+
+      grid.innerHTML =
+        summaryCard +
+        buildBarCard('Institution Distribution (MSEC • MSSM • MCW • IIET)', byInst) +
+        buildBarCard('Industry Domain Breakdown', byDomain) +
+        buildBarCard('Top Hiring Companies & Organizations', byCompany) +
+        buildBarCard('Top Global Alumni Locations', byCity);
     }
 
     function renderRequests() {
@@ -1964,22 +2372,18 @@ HTML_APP = """<!DOCTYPE html>
         html += `<div style="font-weight:800;font-size:13px;color:var(--navy);">Group Invitations (${groupInvites.length})</div>`;
         html += groupInvites.map(inv => {
           const inviter = members.find(m => m.id === (inv.invited_by || inv.created_by));
-          const inviterName = inviter ? inviter.name : 'An MSGI member';
           return `
             <div class="card">
               <div class="card-top">
                 <div class="avatar" style="background:var(--gold);color:var(--navy);">👥</div>
                 <div class="member-info">
                   <div class="member-name">${inv.group_name}</div>
-                  <div class="member-sub">Invited by ${inviterName}</div>
+                  <div class="member-sub">Invited by ${inviter ? inviter.name : 'MSGI Member'}</div>
                 </div>
                 <span class="role-pill">Group Invite</span>
               </div>
-              <div class="meta">
-                <div>${inv.description || 'MSGI One Group'}</div>
-              </div>
               <div class="card-footer">
-                <span>Accept to join group chat</span>
+                <span>${inv.description || 'MSGI Group'}</span>
                 <div style="display:flex;gap:6px;">
                   <button class="btn-accept" onclick="respondGroupInvite(${inv.invite_id}, 'accept')">✓ Accept</button>
                   <button class="btn-decline" onclick="respondGroupInvite(${inv.invite_id}, 'decline')">✕ Reject</button>
@@ -1990,7 +2394,7 @@ HTML_APP = """<!DOCTYPE html>
       }
 
       if (incoming.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);margin-top:4px;">Incoming Connection Requests (${incoming.length})</div>`;
+        html += `<div style="font-weight:800;font-size:13px;color:var(--navy);">Incoming Connection Requests (${incoming.length})</div>`;
         html += incoming.map(c => {
           const sender = members.find(m => m.id === c.sender_id);
           if (!sender) return '';
@@ -2000,12 +2404,11 @@ HTML_APP = """<!DOCTYPE html>
                 <div class="avatar" onclick="openMemberProfile(${sender.id})">${renderAvatarInner(sender)}</div>
                 <div class="member-info">
                   <div class="member-name" onclick="openMemberProfile(${sender.id})">${sender.name}</div>
-                  <div class="member-sub">${sender.institution} • ${sender.department} ${sender.batch} • ${sender.city}</div>
-                  ${renderProofBadge(sender)}
+                  <div class="member-sub">${sender.institution} • ${sender.department} ${sender.batch} • ${sender.company}</div>
                 </div>
               </div>
               <div class="card-footer">
-                <span>Wants to connect with you</span>
+                <span>Wants to connect & share contact</span>
                 <div style="display:flex;gap:6px;">
                   <button class="btn-accept" onclick="respondConnection(${c.id}, 'accept')">✓ Accept</button>
                   <button class="btn-decline" onclick="respondConnection(${c.id}, 'decline')">✕ Reject</button>
@@ -2016,7 +2419,7 @@ HTML_APP = """<!DOCTYPE html>
       }
 
       if (accepted.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--green);margin-top:6px;">Accepted Connections (${accepted.length})</div>`;
+        html += `<div style="font-weight:800;font-size:13px;color:var(--green);">Accepted Connections (${accepted.length})</div>`;
         html += accepted.map(c => {
           const peerId = c.sender_id === currentUser.id ? c.receiver_id : c.sender_id;
           const peer = members.find(m => m.id === peerId);
@@ -2027,7 +2430,7 @@ HTML_APP = """<!DOCTYPE html>
                 <div class="avatar" onclick="openMemberProfile(${peer.id})">${renderAvatarInner(peer)}</div>
                 <div class="member-info">
                   <div class="member-name" onclick="openMemberProfile(${peer.id})">${peer.name}</div>
-                  <div class="member-sub">${peer.institution} • ${peer.role_org}</div>
+                  <div class="member-sub">${peer.designation} • ${peer.company}</div>
                 </div>
                 <button class="connect-btn accepted" onclick="openPrivateChatWith(${peer.id})">1-to-1 Chat 💬</button>
               </div>
@@ -2036,33 +2439,30 @@ HTML_APP = """<!DOCTYPE html>
       }
 
       if (outgoing.length > 0) {
-        html += `<div style="font-weight:800;font-size:13px;color:var(--muted);margin-top:6px;">Sent Requests Waiting Approval (${outgoing.length})</div>`;
+        html += `<div style="font-weight:800;font-size:13px;color:var(--muted);">Sent Requests (${outgoing.length})</div>`;
         html += outgoing.map(c => {
           const rec = members.find(m => m.id === c.receiver_id);
           if (!rec) return '';
           return `
             <div class="card">
               <div class="card-top">
-                <div class="avatar" onclick="openMemberProfile(${rec.id})">${renderAvatarInner(rec)}</div>
+                <div class="avatar">${renderAvatarInner(rec)}</div>
                 <div class="member-info">
-                  <div class="member-name" onclick="openMemberProfile(${rec.id})">${rec.name}</div>
-                  <div class="member-sub">${rec.institution} • ${rec.city}</div>
+                  <div class="member-name">${rec.name}</div>
+                  <div class="member-sub">${rec.institution} • ${rec.company}</div>
                 </div>
-                <span class="role-pill">Pending Approval ⏳</span>
+                <span class="role-pill">Pending ⏳</span>
               </div>
             </div>`;
         }).join('');
       }
 
-      list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No pending requests or group invites yet. Go to <strong>Directory</strong> and click <strong>Connect →</strong> on any member!</div>`;
+      list.innerHTML = html || `<div class="card" style="text-align:center;padding:24px;">No pending requests yet. Filter alumni in <strong>Directory</strong> and click <strong>Connect →</strong>!</div>`;
     }
 
     function openMsgDeleteDialog(kind, msgId, isSenderOrAdmin) {
       deleteTarget = { kind, id: msgId, canEveryone: isSenderOrAdmin };
       document.getElementById('deleteDialogTitle').textContent = 'Delete Message?';
-      document.getElementById('deleteDialogDesc').textContent = isSenderOrAdmin
-        ? 'Delete only from your screen or permanently for everyone:'
-        : 'Remove this message from your view:';
       document.getElementById('delEveryoneBtn').classList.toggle('hidden', !isSenderOrAdmin);
       openModal('deleteDialogModal');
     }
@@ -2072,9 +2472,6 @@ HTML_APP = """<!DOCTYPE html>
       const canEveryone = scope === 'private' ? true : (grp && grp.created_by === currentUser.id);
       deleteTarget = { kind: scope === 'private' ? 'private_clear' : 'group_clear', id: null, canEveryone };
       document.getElementById('deleteDialogTitle').textContent = scope === 'private' ? 'Clear 1-to-1 Chat?' : 'Clear Group Chat?';
-      document.getElementById('deleteDialogDesc').textContent = canEveryone
-        ? 'Clear chat history only for you, or delete all messages for everyone:'
-        : 'Clear group messages from your view:';
       document.getElementById('delEveryoneBtn').classList.toggle('hidden', !canEveryone);
       openModal('deleteDialogModal');
     }
@@ -2083,7 +2480,6 @@ HTML_APP = """<!DOCTYPE html>
       if (!deleteTarget || !currentUser) return;
       const target = deleteTarget;
       closeModal('deleteDialogModal');
-
       if (target.kind === 'private_msg') {
         await fetch(`/api/private-messages/${target.id}?user_id=${currentUser.id}&mode=${mode}`, { method: 'DELETE' });
         await loadPrivateMessages();
@@ -2104,14 +2500,13 @@ HTML_APP = """<!DOCTYPE html>
       if (!currentUser) return;
       const peers = getConnectedPeers();
       if (peers.length === 0) {
-        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No accepted connections yet. Once someone accepts your Connect request, they appear here for 1-to-1 chat.</div>`;
+        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No accepted connections yet. Connect with an alumni mentor in Directory first.</div>`;
         document.getElementById('privateChatTitle').textContent = 'Locked until connection is accepted';
         document.getElementById('clearPrivateChatBtn').classList.add('hidden');
         document.getElementById('chatInput').disabled = true;
         document.getElementById('chatSendBtn').disabled = true;
         return;
       }
-
       const peerIds = peers.map(p => p.id);
       if (!activePeerId || !peerIds.includes(activePeerId)) activePeerId = peerIds[0];
 
@@ -2132,30 +2527,27 @@ HTML_APP = """<!DOCTYPE html>
       renderChatContacts();
       const box = document.getElementById('chatMessages');
       if (!currentUser || !activePeerId) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Accept a connection request or wait for approval to start 1-to-1 messaging.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Accept a connection request to start 1-to-1 mentorship messaging.</div>`;
         return;
       }
       const res = await fetch(`/api/private-messages?user_id=${currentUser.id}&peer_id=${activePeerId}`);
       if (!res.ok) return;
       privateMessages = await res.json();
-
       if (privateMessages.length === 0) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">You are connected! Say hello 1-to-1 below.</div>`;
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Connected! Start your mentorship conversation below.</div>`;
         return;
       }
-      const wasAtBottom = box.scrollHeight - box.scrollTop <= box.clientHeight + 60;
       box.innerHTML = privateMessages.map(msg => {
         const isMine = msg.sender_id === currentUser.id;
         const senderObj = members.find(m => m.id === msg.sender_id);
         const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
-        const delBtn = `<button type="button" class="msg-del-btn" title="Delete message" onclick="openMsgDeleteDialog('private_msg', ${msg.id}, ${isMine})">🗑️</button>`;
         return `
           <div class="msg-bubble ${isMine ? 'mine' : ''}">
-            <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span>${delBtn}</div>
+            <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span><button type="button" class="msg-del-btn" onclick="openMsgDeleteDialog('private_msg', ${msg.id}, ${isMine})">🗑️</button></div>
             <div>${msg.text}</div>
           </div>`;
       }).join('');
-      if (wasAtBottom) box.scrollTop = box.scrollHeight;
+      box.scrollTop = box.scrollHeight;
     }
 
     async function sendPrivateMessage(e) {
@@ -2174,16 +2566,9 @@ HTML_APP = """<!DOCTYPE html>
     function openCreateGroupModal() {
       const peers = getConnectedPeers();
       const list = document.getElementById('groupMemberChecklist');
-      if (peers.length === 0) {
-        list.innerHTML = `<div style="font-size:12px;color:var(--muted);">You can create the group now and invite members after connecting with them in Directory.</div>`;
-      } else {
-        list.innerHTML = peers.map(p => `
-          <label class="member-pick-item">
-            <input type="checkbox" value="${p.id}" />
-            <span>${p.name} (${p.institution} ${p.batch})</span>
-          </label>
-        `).join('');
-      }
+      list.innerHTML = peers.length ? peers.map(p => `
+        <label class="member-pick-item"><input type="checkbox" value="${p.id}" /><span>${p.name} (${p.institution} ${p.batch})</span></label>
+      `).join('') : `<div style="font-size:12px;color:var(--muted);">Create the group now and invite members anytime.</div>`;
       openModal('createGroupModal');
     }
 
@@ -2195,15 +2580,12 @@ HTML_APP = """<!DOCTYPE html>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: document.getElementById('gName').value,
-          description: document.getElementById('gDesc').value || 'MSGI One Group',
+          description: document.getElementById('gDesc').value || 'MSGI Group',
           created_by: currentUser.id,
           member_ids: checked
         })
       });
-      if (res.ok) {
-        const created = await res.json();
-        activeGroupId = created.id;
-      }
+      if (res.ok) activeGroupId = (await res.json()).id;
       e.target.reset();
       closeModal('createGroupModal');
       await refreshAll();
@@ -2215,12 +2597,9 @@ HTML_APP = """<!DOCTYPE html>
       if (!grp) return;
       const existingIds = [...(grp.member_ids || []), ...(grp.pending_member_ids || [])];
       const available = getConnectedPeers().filter(p => !existingIds.includes(p.id));
-      const sel = document.getElementById('addMemberSelect');
-      if (available.length === 0) {
-        sel.innerHTML = `<option value="">All your accepted connections are already invited or in this group</option>`;
-      } else {
-        sel.innerHTML = available.map(p => `<option value="${p.id}">${p.name} (${p.institution} ${p.batch})</option>`).join('');
-      }
+      document.getElementById('addMemberSelect').innerHTML = available.length
+        ? available.map(p => `<option value="${p.id}">${p.name} (${p.institution} ${p.batch})</option>`).join('')
+        : `<option value="">All connected peers are already in this group</option>`;
       openModal('addMemberModal');
     }
 
@@ -2240,11 +2619,7 @@ HTML_APP = """<!DOCTYPE html>
 
     async function leaveActiveGroup() {
       if (!currentUser || !activeGroupId) return;
-      const grp = myGroups.find(g => g.id === activeGroupId);
-      if (!confirm(`Are you sure you want to leave "${grp ? grp.name : 'this group'}"?`)) return;
-      await fetch(`/api/groups/${activeGroupId}/members/${currentUser.id}`, {
-        method: 'DELETE'
-      });
+      await fetch(`/api/groups/${activeGroupId}/members/${currentUser.id}`, { method: 'DELETE' });
       activeGroupId = 0;
       await refreshAll();
       await loadGroupMessages();
@@ -2259,20 +2634,15 @@ HTML_APP = """<!DOCTYPE html>
     function renderGroupChips() {
       const bar = document.getElementById('groupChips');
       if (myGroups.length === 0) {
-        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No active groups yet. Create one using <strong>+ New Group</strong> or accept a group invite in <strong>Requests</strong>!</div>`;
+        bar.innerHTML = `<div style="font-size:12px;color:var(--muted);">No active groups yet. Click <strong>+ New Group</strong> to create one.</div>`;
         document.getElementById('groupChatTitle').textContent = 'No Group Selected';
         document.getElementById('groupChatSubtitle').textContent = '';
-        document.getElementById('addGroupMemberBtn').classList.add('hidden');
-        document.getElementById('clearGroupChatBtn').classList.add('hidden');
-        document.getElementById('leaveGroupBtn').classList.add('hidden');
+        ['addGroupMemberBtn', 'clearGroupChatBtn', 'leaveGroupBtn'].forEach(id => document.getElementById(id).classList.add('hidden'));
         document.getElementById('groupInput').disabled = true;
         document.getElementById('groupSendBtn').disabled = true;
         return;
       }
-
-      if (!activeGroupId || !myGroups.some(g => g.id === activeGroupId)) {
-        activeGroupId = myGroups[0].id;
-      }
+      if (!activeGroupId || !myGroups.some(g => g.id === activeGroupId)) activeGroupId = myGroups[0].id;
 
       bar.innerHTML = myGroups.map(g =>
         `<button class="contact-chip ${g.id === activeGroupId ? 'active' : ''}" onclick="selectGroup(${g.id})">👥 ${g.name}</button>`
@@ -2280,17 +2650,9 @@ HTML_APP = """<!DOCTYPE html>
 
       const activeGrp = myGroups.find(g => g.id === activeGroupId);
       if (activeGrp) {
-        const names = (activeGrp.member_ids || [])
-          .map(mid => members.find(m => m.id === mid))
-          .filter(Boolean)
-          .map(m => m.name.split(' ')[0]);
-        const pendingCount = (activeGrp.pending_member_ids || []).length;
-        const pendingNote = pendingCount > 0 ? ` • ${pendingCount} pending` : '';
         document.getElementById('groupChatTitle').textContent = activeGrp.name;
-        document.getElementById('groupChatSubtitle').textContent = `${names.length} joined: ${names.join(', ')}${pendingNote}`;
-        document.getElementById('addGroupMemberBtn').classList.remove('hidden');
-        document.getElementById('clearGroupChatBtn').classList.remove('hidden');
-        document.getElementById('leaveGroupBtn').classList.remove('hidden');
+        document.getElementById('groupChatSubtitle').textContent = `${(activeGrp.member_ids || []).length} members`;
+        ['addGroupMemberBtn', 'clearGroupChatBtn', 'leaveGroupBtn'].forEach(id => document.getElementById(id).classList.remove('hidden'));
         document.getElementById('groupInput').disabled = false;
         document.getElementById('groupSendBtn').disabled = false;
       }
@@ -2299,34 +2661,22 @@ HTML_APP = """<!DOCTYPE html>
     async function loadGroupMessages() {
       renderGroupChips();
       const box = document.getElementById('groupMessages');
-      if (!currentUser || !activeGroupId) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Create a group using <strong>+ New Group</strong> above or accept an invitation in <strong>Requests</strong>.</div>`;
-        return;
-      }
+      if (!currentUser || !activeGroupId) return;
       const res = await fetch(`/api/groups/${activeGroupId}/messages?user_id=${currentUser.id}`);
       if (!res.ok) return;
       groupMessages = await res.json();
-
-      if (groupMessages.length === 0) {
-        box.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Group ready! Send the first message below.</div>`;
-        return;
-      }
       const activeGrp = myGroups.find(g => g.id === activeGroupId);
       const isCreator = activeGrp && activeGrp.created_by === currentUser.id;
-      const wasAtBottom = box.scrollHeight - box.scrollTop <= box.clientHeight + 60;
-      box.innerHTML = groupMessages.map(msg => {
+      box.innerHTML = groupMessages.length ? groupMessages.map(msg => {
         const isMine = msg.sender_id === currentUser.id;
-        const canEveryone = isMine || isCreator;
         const senderObj = members.find(m => m.id === msg.sender_id);
-        const senderLabel = isMine ? 'You' : (senderObj ? senderObj.name : 'Member');
-        const delBtn = `<button type="button" class="msg-del-btn" title="Delete message" onclick="openMsgDeleteDialog('group_msg', ${msg.id}, ${canEveryone})">🗑️</button>`;
         return `
           <div class="msg-bubble ${isMine ? 'mine' : ''}">
-            <div class="msg-meta"><span>${senderLabel} • ${msg.created_at}</span>${delBtn}</div>
+            <div class="msg-meta"><span>${isMine ? 'You' : (senderObj ? senderObj.name : 'Member')} • ${msg.created_at}</span><button type="button" class="msg-del-btn" onclick="openMsgDeleteDialog('group_msg', ${msg.id}, ${isMine || isCreator})">🗑️</button></div>
             <div>${msg.text}</div>
           </div>`;
-      }).join('');
-      if (wasAtBottom) box.scrollTop = box.scrollHeight;
+      }).join('') : `<div style="text-align:center;color:var(--muted);font-size:13px;margin-top:40px;">Start the group discussion below.</div>`;
+      box.scrollTop = box.scrollHeight;
     }
 
     async function sendGroupMessage(e) {
@@ -2342,42 +2692,44 @@ HTML_APP = """<!DOCTYPE html>
       await loadGroupMessages();
     }
 
-    function renderJobs() {
-      const list = document.getElementById('jobsList');
-      list.innerHTML = jobs.length ? jobs.map(j => `
-        <div class="card">
-          <div class="card-top">
-            <div class="member-info">
-              <div class="member-name">${j.title}</div>
-              <div class="member-sub">${j.company} • ${j.location}</div>
-            </div>
-            <span class="role-pill job">${j.job_type}</span>
-          </div>
-          <div class="meta">
-            <div><strong>Posted by:</strong> ${j.posted_by} (${j.proof_contact})</div>
-            <div><strong>Apply:</strong> ${j.apply_info}</div>
-          </div>
-        </div>`).join('') : `<div class="card" style="text-align:center;padding:24px;">No live jobs posted yet.</div>`;
-    }
-
-    function renderBuildAndFeed() {
-      const list = document.getElementById('buildFeedList');
+    function renderJobsAndBuild() {
+      const list = document.getElementById('jobsAndBuildList');
       const combined = [
+        ...jobs.map(j => `
+          <div class="card">
+            <div>
+              <div class="card-top">
+                <div class="member-info">
+                  <div class="member-name">${j.title}</div>
+                  <div class="member-sub">${j.company} • ${j.location}</div>
+                </div>
+                <span class="role-pill job">${j.job_type}</span>
+              </div>
+              <div class="meta">
+                <div><strong>Posted by:</strong> ${j.posted_by}</div>
+                <div><strong>Apply:</strong> ${j.apply_info}</div>
+              </div>
+            </div>
+          </div>`),
         ...collabs.map(c => `
           <div class="card">
-            <span class="role-pill">Project • ${c.institution}</span>
-            <div class="member-name" style="margin-top:6px;">${c.title}</div>
-            <div class="member-sub">Led by ${c.owner_name} • ${c.category}</div>
-            <div class="meta"><div>${c.description}</div><div><strong>Skills:</strong> ${c.skills_needed}</div></div>
+            <div>
+              <span class="role-pill">Project • ${c.institution}</span>
+              <div class="member-name" style="margin-top:6px;">${c.title}</div>
+              <div class="member-sub">Led by ${c.owner_name} • ${c.category}</div>
+              <div class="meta"><div>${c.description}</div><div><strong>Skills:</strong> ${c.skills_needed}</div></div>
+            </div>
           </div>`),
         ...posts.map(p => `
           <div class="card">
-            <span class="role-pill alumni">${p.badge}</span>
-            <div class="member-name" style="margin-top:6px;">${p.author_name}</div>
-            <div class="meta" style="color:var(--text);font-size:14px;">${p.content}</div>
+            <div>
+              <span class="role-pill alumni">${p.badge}</span>
+              <div class="member-name" style="margin-top:6px;">${p.author_name}</div>
+              <div class="meta" style="color:var(--text);font-size:13.5px;">${p.content}</div>
+            </div>
           </div>`)
       ];
-      list.innerHTML = combined.length ? combined.join('') : `<div class="card" style="text-align:center;padding:24px;">No projects or updates yet.</div>`;
+      list.innerHTML = combined.length ? combined.join('') : `<div class="card" style="grid-column:1/-1;text-align:center;padding:24px;">No referrals, projects, or updates posted yet. Click <strong>+ Post Job</strong> above!</div>`;
     }
 
     function initOrUpdateMap() {
@@ -2394,19 +2746,17 @@ HTML_APP = """<!DOCTYPE html>
         const jitterLat = m.lat + (idx % 5) * 0.012;
         const jitterLng = m.lng + (idx % 4) * 0.012;
         L.marker([jitterLat, jitterLng])
-          .bindPopup(`<strong>${m.name}</strong> (✓ ${m.auth_provider} Verified)<br>${m.institution} • ${m.department} ${m.batch}<br>${m.role_org}<br><em>${m.city}</em><br><button style="margin-top:5px;padding:4px 8px;background:#0a1931;color:#fff;border:none;border-radius:6px;cursor:pointer;" onclick="openMemberProfile(${m.id})">View Profile</button>`)
+          .bindPopup(`<strong>${m.name}</strong><br>${m.institution} • ${m.department} ${m.batch}<br>${m.designation} at ${m.company}<br><em>${m.city}</em><br><button style="margin-top:5px;padding:4px 8px;background:#0a1931;color:#fff;border:none;border-radius:6px;cursor:pointer;" onclick="openMemberProfile(${m.id})">View Profile</button>`)
           .addTo(markersLayer);
       });
     }
 
     function updateStats() {
       document.getElementById('statMembers').textContent = members.length;
-      const myConnCount = currentUser
-        ? connections.filter(c => (c.sender_id === currentUser.id || c.receiver_id === currentUser.id) && c.status === 'accepted').length
-        : 0;
-      document.getElementById('statConnected').textContent = myConnCount;
+      document.getElementById('statMentors').textContent = members.filter(m => m.mentor_available).length;
       const uniqueCities = new Set(members.map(m => m.city.split(',')[0].trim().toLowerCase()));
       document.getElementById('statCities').textContent = uniqueCities.size;
+      document.getElementById('statFounders').textContent = members.filter(m => m.is_entrepreneur || (m.higher_studies || '').trim()).length;
     }
 
     async function loadCityOptions() {
@@ -2418,11 +2768,10 @@ HTML_APP = """<!DOCTYPE html>
 
       const citySelect = document.getElementById('cityFilter');
       const currentCity = citySelect.value;
-      citySelect.innerHTML = `<option value="">All Global Cities (${allCities.length} Hubs)</option>` +
+      citySelect.innerHTML = `<option value="">All Global Locations (${allCities.length})</option>` +
         allCities.map(c => `<option value="${c}">${c}</option>`).join('');
       citySelect.value = currentCity;
-      document.getElementById('citySuggestions').innerHTML =
-        allCities.map(c => `<option value="${c}">`).join('');
+      document.getElementById('citySuggestions').innerHTML = allCities.map(c => `<option value="${c}">`).join('');
     }
 
     async function refreshAll() {
@@ -2455,11 +2804,12 @@ HTML_APP = """<!DOCTYPE html>
 
       await loadCityOptions();
       updateFilterBatches();
+      updateAutocompleteSuggestions();
       updateStats();
       renderDirectory();
       renderRequests();
-      renderJobs();
-      renderBuildAndFeed();
+      renderJobsAndBuild();
+      if (!document.getElementById('tab-analytics').classList.contains('hidden')) renderAnalytics();
       if (map) initOrUpdateMap();
       if (!document.getElementById('tab-chat').classList.contains('hidden')) {
         if (chatMode === '1to1') await loadPrivateMessages();
@@ -2535,7 +2885,7 @@ HTML_APP = """<!DOCTYPE html>
       }
     }
 
-    setInterval(refreshAll, 3000);
+    setInterval(refreshAll, 4000);
   </script>
 </body>
 </html>
@@ -2568,6 +2918,95 @@ def list_cities():
     return sorted(by_base.values())
 
 
+@app.post("/api/seed-demo")
+def seed_demo_alumni():
+    samples = [
+        ("Karthik Subramanian", "MSEC", "IT", "2021", "Alumni", "Zoho Corporation", "Senior Member Technical Staff", "Software & IT", "", 0, "Chennai, India", 1, "Python, C++, Distributed Systems"),
+        ("Priya Darshini", "MSEC", "CSE", "2020", "Alumni", "Google", "Software Engineer III", "AI & Data Science", "M.S. CS, Georgia Tech", 0, "San Francisco, USA", 1, "Machine Learning, Python, TensorFlow"),
+        ("Vigneshwaran R", "MSEC", "ECE", "2019", "Alumni", "Qualcomm", "Staff Hardware Engineer", "Core Electronics & Embedded", "", 0, "Bengaluru, India", 1, "VLSI, Verilog, Embedded C"),
+        ("Ananya Krishnan", "MSSM", "MBA-FIN", "2022", "Alumni", "Goldman Sachs", "Investment Banking Associate", "Finance & FinTech", "", 0, "Bengaluru, India", 1, "Financial Modeling, Valuation, SQL"),
+        ("Divya Bharathi", "MCW", "CS", "2023", "Alumni", "TCS", "Systems Engineer", "Software & IT", "M.Sc. Data Analytics, University of Dublin", 0, "Dublin, Ireland", 1, "Java, Spring Boot, SQL"),
+        ("Rahul Sundar", "IIET", "MECH", "2018", "Alumni", "Mercedes-Benz R&D", "Lead Design Engineer", "Core Mechanical & Manufacturing", "M.S. Automotive Eng, RWTH Aachen", 0, "Stuttgart, Germany", 1, "CAD, FEA, EV Powertrain"),
+        ("Deepak Natarajan", "MSEC", "IT", "2017", "Alumni", "NexGen AgroTech", "Founder & CEO", "AI & Data Science", "", 1, "Chennai, India", 1, "IoT, Entrepreneurship, Product Strategy"),
+        ("Swetha Ramanathan", "MSEC", "AIDS", "2024", "Alumni", "Amazon", "Data Scientist I", "AI & Data Science", "", 0, "Hyderabad, India", 1, "Python, PyTorch, AWS"),
+        ("Naveen Prakash", "MSEC", "EEE", "2020", "Alumni", "Siemens Energy", "Grid Automation Engineer", "Core Electronics & Embedded", "", 0, "Munich, Germany", 1, "SCADA, PLC, Power Systems"),
+        ("Meenakshi Sundaram", "MSEC", "CIVIL", "2016", "Alumni", "Larsen & Toubro", "Project Manager", "Civil & Infrastructure", "", 0, "Dubai, UAE", 1, "AutoCAD, BIM, Structural Design"),
+        ("Harini Venkatesh", "MSSM", "MBA-BA", "2023", "Alumni", "Deloitte", "Management Consultant", "Management & Consulting", "", 0, "Mumbai, India", 1, "Tableau, PowerBI, Strategy"),
+        ("Siddharth Menon", "MCW", "BCA", "2022", "Alumni", "Freshworks", "Frontend Engineer", "Software & IT", "", 0, "Chennai, India", 1, "React, TypeScript, UI/UX"),
+        ("Aishwarya Balaji", "MSEC", "CSE", "2021", "Alumni", "Microsoft", "Software Engineer II", "Software & IT", "", 0, "Seattle, USA", 1, "C#, Azure, Kubernetes"),
+        ("Prashanth K", "IIET", "ECE", "2020", "Alumni", "Texas Instruments", "Analog Design Engineer", "Core Electronics & Embedded", "M.Tech VLSI, IIT Madras", 0, "Bengaluru, India", 1, "CMOS, Analog IC, Cadence"),
+        ("Keerthana Devi", "MCW", "BCOM", "2021", "Alumni", "EY", "Senior Audit Analyst", "Finance & FinTech", "ACCA London", 0, "London, UK", 0, "Corporate Finance, IFRS, Excel"),
+        ("Aravind Swaminathan", "MSEC", "IT", "2018", "Alumni", "CloudPulse Labs", "Co-Founder & CTO", "Software & IT", "", 1, "Singapore, Singapore", 1, "Go, Docker, SaaS Architecture"),
+        ("Nithya Shree", "MSEC", "CSE", "2023", "Alumni", "PayPal", "Backend Developer", "Finance & FinTech", "", 0, "Chennai, India", 1, "Java, Microservices, Kafka"),
+        ("Gautham Raj", "IIET", "CSE", "2022", "Alumni", "Infosys", "Specialist Programmer", "Software & IT", "", 0, "Pune, India", 0, "Python, Django, PostgreSQL"),
+        ("Lakshmi Narayanan", "MSSM", "MBA-MKT", "2021", "Alumni", "Unilever", "Brand Manager", "Management & Consulting", "", 0, "Mumbai, India", 1, "Digital Marketing, Brand Strategy"),
+        ("Shruthi Mohan", "MCW", "BIO", "2022", "Alumni", "Biocon", "Clinical Research Associate", "Healthcare & Biotech", "M.Sc. Molecular Biology, NUS", 0, "Singapore, Singapore", 1, "Bioinformatics, Clinical Trials")
+    ]
+    conn = get_db()
+    cur = conn.cursor()
+    now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+    pw_hash = hash_password("msgi26")
+    inserted = 0
+    for idx, s in enumerate(samples):
+        name, inst, dept, batch, mtype, comp, desig, domain, hs, ent, city, mentor, skills = s
+        email = f"{name.lower().replace(' ', '.')}.{idx+10}@gmail.com"
+        lat, lng = resolve_coords(city)
+        cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (email,))
+        if not cur.fetchone():
+            cur.execute("""
+                INSERT INTO members (
+                    name, institution, department, batch, member_type, role_org,
+                    company, designation, industry_domain, higher_studies, is_entrepreneur,
+                    city, mentor_available, contact_visibility, privacy_consent,
+                    lat, lng, auth_provider, auth_identifier, password_hash, skills, created_at
+                )
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'public',1,%s,%s,'Gmail',%s,%s,%s,%s)
+            """, (
+                name, inst, dept, batch, mtype, f"{desig} at {comp}",
+                comp, desig, domain, hs, ent,
+                city, mentor, lat, lng, email, pw_hash, skills, now
+            ))
+            inserted += 1
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"inserted": inserted}
+
+
+@app.post("/api/auth/forgot-password")
+def reset_password_direct(payload: ForgotPasswordPayload):
+    verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
+    clean_pw = validate_six_char_password(payload.new_password)
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT * FROM members WHERE auth_provider = %s AND auth_identifier = %s",
+        (payload.auth_provider.strip(), verified_id)
+    )
+    row = cur.fetchone()
+    if not row:
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=404, detail="No account found with this ID.")
+
+    if (
+        row["name"].strip().lower() != payload.name.strip().lower()
+        or row["institution"].strip().upper() != payload.institution.strip().upper()
+    ):
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=401, detail="Full Name or Institution does not match this account.")
+
+    new_hash = hash_password(clean_pw)
+    cur.execute("UPDATE members SET password_hash = %s WHERE id = %s RETURNING *", (new_hash, row["id"]))
+    updated = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return sanitize_member(updated)
+
+
 @app.post("/api/auth/register")
 def register_user(payload: RegisterPayload):
     if not payload.name.strip() or not payload.city.strip():
@@ -2578,63 +3017,52 @@ def register_user(payload: RegisterPayload):
     pw_hash = hash_password(clean_pw)
     lat, lng = resolve_coords(payload.city)
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+    ro, comp, desig = parse_company_designation(payload.role_org, payload.company or "", payload.designation or "")
 
     conn = get_db()
     cur = conn.cursor()
-
     cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (verified_id,))
-    existing = cur.fetchone()
-    if existing:
+    if cur.fetchone():
         cur.close()
         conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="Account already exists! Switch to 'I Already Have an Account' to Sign In."
-        )
+        raise HTTPException(status_code=400, detail="Account already exists! Please Sign In.")
 
-    cur.execute("SELECT id FROM members WHERE password_hash = %s", (pw_hash,))
-    existing_pw = cur.fetchone()
-    if existing_pw:
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="This password is already taken by another member. Please create a unique 6-character password."
+    cur.execute("""
+        INSERT INTO members (
+            name, institution, department, batch, member_type, role_org,
+            company, designation, industry_domain, higher_studies, is_entrepreneur,
+            city, mentor_available, contact_visibility, privacy_consent,
+            lat, lng, auth_provider, auth_identifier, password_hash, photo_url, skills, created_at
         )
-
-    try:
-        cur.execute("""
-            INSERT INTO members (name, institution, department, batch, member_type, role_org, city, mentor_available, lat, lng, auth_provider, auth_identifier, password_hash, photo_url, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING *
-        """, (
-            payload.name.strip(),
-            payload.institution.strip(),
-            payload.department.strip(),
-            payload.batch.strip(),
-            payload.member_type.strip(),
-            payload.role_org.strip(),
-            payload.city.strip(),
-            1 if payload.mentor_available else 0,
-            lat,
-            lng,
-            payload.auth_provider.strip(),
-            verified_id,
-            pw_hash,
-            (payload.photo_url or "").strip(),
-            now,
-        ))
-        row = cur.fetchone()
-        conn.commit()
-    except psycopg2.IntegrityError:
-        conn.rollback()
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="Account or password already exists. Please use a unique ID and unique 6-character password."
-        )
-
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        RETURNING *
+    """, (
+        payload.name.strip(),
+        payload.institution.strip(),
+        payload.department.strip(),
+        payload.batch.strip(),
+        payload.member_type.strip(),
+        ro,
+        comp,
+        desig,
+        (payload.industry_domain or "Software & IT").strip(),
+        (payload.higher_studies or "").strip(),
+        1 if payload.is_entrepreneur else 0,
+        payload.city.strip(),
+        1 if payload.mentor_available else 0,
+        (payload.contact_visibility or "connections").strip(),
+        1 if payload.privacy_consent else 0,
+        lat,
+        lng,
+        payload.auth_provider.strip(),
+        verified_id,
+        pw_hash,
+        (payload.photo_url or "").strip(),
+        (payload.skills or "").strip(),
+        now,
+    ))
+    row = cur.fetchone()
+    conn.commit()
     cur.close()
     conn.close()
     return sanitize_member(row)
@@ -2657,65 +3085,11 @@ def login_user(payload: LoginPayload):
     conn.close()
 
     if not row:
-        raise HTTPException(status_code=404, detail="No account found with this ID. Click 'Create New Account' first.")
+        raise HTTPException(status_code=404, detail="No account found with this ID. Click 'Create Account' first.")
     if row["password_hash"] != pw_hash:
-        raise HTTPException(status_code=401, detail="Incorrect 6-character password. Please try again or click 'Forgot Password?'.")
+        raise HTTPException(status_code=401, detail="Incorrect 6-character password.")
 
     return sanitize_member(row)
-
-
-@app.post("/api/auth/forgot-password")
-def reset_forgotten_password(payload: ForgotPasswordResetPayload):
-    clean_pw = validate_six_char_password(payload.new_password)
-    verified_id = normalize_auth_id(payload.auth_provider, payload.auth_identifier)
-    new_pw_hash = hash_password(clean_pw)
-
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT * FROM members WHERE auth_provider = %s AND auth_identifier = %s",
-        (payload.auth_provider.strip(), verified_id)
-    )
-    row = cur.fetchone()
-    if not row:
-        cur.close()
-        conn.close()
-        raise HTTPException(status_code=404, detail="No account found with this ID.")
-
-    if row["name"].strip().lower() != payload.name.strip().lower() or row["institution"].strip().upper() != payload.institution.strip().upper():
-        cur.close()
-        conn.close()
-        raise HTTPException(status_code=401, detail="Full Name or Institution does not match this account.")
-
-    cur.execute("SELECT id FROM members WHERE password_hash = %s AND id != %s", (new_pw_hash, row["id"]))
-    taken = cur.fetchone()
-    if taken:
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="This password is already taken by another member. Please choose a unique 6-character password."
-        )
-
-    try:
-        cur.execute(
-            "UPDATE members SET password_hash = %s WHERE id = %s RETURNING *",
-            (new_pw_hash, row["id"])
-        )
-        updated = cur.fetchone()
-        conn.commit()
-    except psycopg2.IntegrityError:
-        conn.rollback()
-        cur.close()
-        conn.close()
-        raise HTTPException(
-            status_code=400,
-            detail="This password is already taken by another member. Please choose a unique 6-character password."
-        )
-
-    cur.close()
-    conn.close()
-    return sanitize_member(updated)
 
 
 @app.put("/api/members/{member_id}")
@@ -2724,6 +3098,8 @@ def update_member_profile(member_id: int, payload: ProfileUpdatePayload):
         raise HTTPException(status_code=400, detail="Full Name and City are required.")
 
     lat, lng = resolve_coords(payload.city)
+    ro, comp, desig = parse_company_designation(payload.role_org, payload.company or "", payload.designation or "")
+
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
@@ -2734,8 +3110,14 @@ def update_member_profile(member_id: int, payload: ProfileUpdatePayload):
             batch = %s,
             member_type = %s,
             role_org = %s,
+            company = %s,
+            designation = %s,
+            industry_domain = %s,
+            higher_studies = %s,
+            is_entrepreneur = %s,
             city = %s,
             mentor_available = %s,
+            contact_visibility = %s,
             lat = %s,
             lng = %s,
             photo_url = %s,
@@ -2750,9 +3132,15 @@ def update_member_profile(member_id: int, payload: ProfileUpdatePayload):
         payload.department.strip(),
         payload.batch.strip(),
         payload.member_type.strip(),
-        payload.role_org.strip(),
+        ro,
+        comp,
+        desig,
+        (payload.industry_domain or "Software & IT").strip(),
+        (payload.higher_studies or "").strip(),
+        1 if payload.is_entrepreneur else 0,
         payload.city.strip(),
         1 if payload.mentor_available else 0,
+        (payload.contact_visibility or "connections").strip(),
         lat,
         lng,
         (payload.photo_url or "").strip(),
@@ -2803,7 +3191,6 @@ def create_connection_request(payload: ConnectRequestCreate):
         WHERE (sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s)
     """, (payload.sender_id, payload.receiver_id, payload.receiver_id, payload.sender_id))
     existing = cur.fetchone()
-
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
     if existing:
         if existing["status"] == "declined":
@@ -2845,7 +3232,7 @@ def get_private_messages(user_id: int, peer_id: int):
     if not are_connected(cur, user_id, peer_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
+        raise HTTPException(status_code=403, detail="Connection must be accepted before chatting.")
     cur.execute("""
         SELECT * FROM private_messages
         WHERE ((sender_id = %s AND receiver_id = %s) OR (sender_id = %s AND receiver_id = %s))
@@ -2867,7 +3254,7 @@ def send_private_message(payload: PrivateMessageCreate):
     if not are_connected(cur, payload.sender_id, payload.receiver_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="Connection must be accepted before 1-to-1 chatting.")
+        raise HTTPException(status_code=403, detail="Connection must be accepted before chatting.")
     now = datetime.utcnow().strftime("%H:%M")
     cur.execute("""
         INSERT INTO private_messages (sender_id, receiver_id, text, deleted_for, created_at)
@@ -2889,15 +3276,11 @@ def delete_private_message(msg_id: int, user_id: int, mode: str = "everyone"):
         cur.execute("""
             UPDATE private_messages
             SET deleted_for = array_append(COALESCE(deleted_for, '{}'), %s)
-            WHERE id = %s
-              AND (sender_id = %s OR receiver_id = %s)
+            WHERE id = %s AND (sender_id = %s OR receiver_id = %s)
               AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
         """, (user_id, msg_id, user_id, user_id, user_id))
     else:
-        cur.execute(
-            "DELETE FROM private_messages WHERE id = %s AND sender_id = %s",
-            (msg_id, user_id)
-        )
+        cur.execute("DELETE FROM private_messages WHERE id = %s AND sender_id = %s", (msg_id, user_id))
     conn.commit()
     cur.close()
     conn.close()
@@ -2941,11 +3324,9 @@ def list_user_groups(user_id: int):
     for r in rows:
         g_dict = dict(r)
         cur.execute("SELECT member_id FROM group_members WHERE group_id = %s AND status = 'accepted'", (r["id"],))
-        m_rows = cur.fetchall()
-        g_dict["member_ids"] = [m["member_id"] for m in m_rows]
+        g_dict["member_ids"] = [m["member_id"] for m in cur.fetchall()]
         cur.execute("SELECT member_id FROM group_members WHERE group_id = %s AND status = 'pending'", (r["id"],))
-        p_rows = cur.fetchall()
-        g_dict["pending_member_ids"] = [p["member_id"] for p in p_rows]
+        g_dict["pending_member_ids"] = [p["member_id"] for p in cur.fetchall()]
         result.append(g_dict)
     cur.close()
     conn.close()
@@ -2976,20 +3357,13 @@ def respond_group_invite(invite_id: int, payload: GroupInviteAction):
     cur = conn.cursor()
     if payload.action == "accept":
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
-        cur.execute(
-            "UPDATE group_members SET status = 'accepted', joined_at = %s WHERE id = %s",
-            (now, invite_id)
-        )
-        conn.commit()
-        cur.close()
-        conn.close()
-        return {"invite_id": invite_id, "status": "accepted"}
+        cur.execute("UPDATE group_members SET status = 'accepted', joined_at = %s WHERE id = %s", (now, invite_id))
     else:
         cur.execute("DELETE FROM group_members WHERE id = %s", (invite_id,))
-        conn.commit()
-        cur.close()
-        conn.close()
-        return {"invite_id": invite_id, "status": "declined"}
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"invite_id": invite_id, "status": payload.action}
 
 
 @app.post("/api/groups")
@@ -3032,12 +3406,8 @@ def create_group(payload: GroupCreate):
 def add_group_member(group_id: int, payload: GroupAddMember):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute(
-        "SELECT id, status FROM group_members WHERE group_id = %s AND member_id = %s",
-        (group_id, payload.member_id)
-    )
-    existing = cur.fetchone()
-    if not existing:
+    cur.execute("SELECT id FROM group_members WHERE group_id = %s AND member_id = %s", (group_id, payload.member_id))
+    if not cur.fetchone():
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
         cur.execute(
             "INSERT INTO group_members (group_id, member_id, status, invited_by, joined_at) VALUES (%s, %s, 'pending', %s, %s)",
@@ -3053,14 +3423,8 @@ def add_group_member(group_id: int, payload: GroupAddMember):
 def leave_group(group_id: int, member_id: int):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute(
-        "DELETE FROM group_members WHERE group_id = %s AND member_id = %s",
-        (group_id, member_id)
-    )
-    cur.execute(
-        "SELECT member_id FROM group_members WHERE group_id = %s AND status = 'accepted' ORDER BY id ASC LIMIT 1",
-        (group_id,)
-    )
+    cur.execute("DELETE FROM group_members WHERE group_id = %s AND member_id = %s", (group_id, member_id))
+    cur.execute("SELECT member_id FROM group_members WHERE group_id = %s AND status = 'accepted' ORDER BY id ASC LIMIT 1", (group_id,))
     remaining = cur.fetchone()
     if not remaining:
         cur.execute("DELETE FROM group_members WHERE group_id = %s", (group_id,))
@@ -3084,11 +3448,10 @@ def get_group_messages(group_id: int, user_id: int):
     if not is_group_member(cur, group_id, user_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="You must accept the group invitation before viewing messages.")
+        raise HTTPException(status_code=403, detail="Not a member of this group.")
     cur.execute("""
         SELECT * FROM group_messages
-        WHERE group_id = %s
-          AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
+        WHERE group_id = %s AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
         ORDER BY id ASC LIMIT 300
     """, (group_id, user_id))
     rows = cur.fetchall()
@@ -3106,7 +3469,7 @@ def send_group_message(group_id: int, payload: GroupMessageCreate):
     if not is_group_member(cur, group_id, payload.sender_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="You must accept the group invitation before sending messages.")
+        raise HTTPException(status_code=403, detail="Not a member of this group.")
     now = datetime.utcnow().strftime("%H:%M")
     cur.execute("""
         INSERT INTO group_messages (group_id, sender_id, text, deleted_for, created_at)
@@ -3127,25 +3490,20 @@ def delete_group_message(group_id: int, msg_id: int, user_id: int, mode: str = "
     if not is_group_member(cur, group_id, user_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="Not a member of this group.")
+        raise HTTPException(status_code=403, detail="Not a member.")
     if mode == "me":
         cur.execute("""
             UPDATE group_messages
             SET deleted_for = array_append(COALESCE(deleted_for, '{}'), %s)
-            WHERE id = %s AND group_id = %s
-              AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
+            WHERE id = %s AND group_id = %s AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
         """, (user_id, msg_id, group_id, user_id))
     else:
         cur.execute("SELECT created_by FROM groups WHERE id = %s", (group_id,))
         grp = cur.fetchone()
-        is_creator = grp and grp["created_by"] == user_id
-        if is_creator:
+        if grp and grp["created_by"] == user_id:
             cur.execute("DELETE FROM group_messages WHERE id = %s AND group_id = %s", (msg_id, group_id))
         else:
-            cur.execute(
-                "DELETE FROM group_messages WHERE id = %s AND group_id = %s AND sender_id = %s",
-                (msg_id, group_id, user_id)
-            )
+            cur.execute("DELETE FROM group_messages WHERE id = %s AND group_id = %s AND sender_id = %s", (msg_id, group_id, user_id))
     conn.commit()
     cur.close()
     conn.close()
@@ -3159,21 +3517,20 @@ def clear_group_messages(group_id: int, user_id: int, mode: str = "me"):
     if not is_group_member(cur, group_id, user_id):
         cur.close()
         conn.close()
-        raise HTTPException(status_code=403, detail="Not a member of this group.")
+        raise HTTPException(status_code=403, detail="Not a member.")
     if mode == "everyone":
         cur.execute("SELECT created_by FROM groups WHERE id = %s", (group_id,))
         grp = cur.fetchone()
         if not grp or grp["created_by"] != user_id:
             cur.close()
             conn.close()
-            raise HTTPException(status_code=403, detail="Only the group creator can clear messages for everyone.")
+            raise HTTPException(status_code=403, detail="Only group creator can clear for everyone.")
         cur.execute("DELETE FROM group_messages WHERE group_id = %s", (group_id,))
     else:
         cur.execute("""
             UPDATE group_messages
             SET deleted_for = array_append(COALESCE(deleted_for, '{}'), %s)
-            WHERE group_id = %s
-              AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
+            WHERE group_id = %s AND NOT (%s = ANY(COALESCE(deleted_for, '{}')))
         """, (user_id, group_id, user_id))
     conn.commit()
     cur.close()
@@ -3202,14 +3559,9 @@ def add_job(payload: JobCreate):
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING *
     """, (
-        payload.title.strip(),
-        payload.company.strip(),
-        payload.location.strip(),
-        payload.job_type.strip(),
-        payload.posted_by.strip(),
-        payload.proof_contact.strip(),
-        payload.apply_info.strip(),
-        now,
+        payload.title.strip(), payload.company.strip(), payload.location.strip(),
+        payload.job_type.strip(), payload.posted_by.strip(), payload.proof_contact.strip(),
+        payload.apply_info.strip(), now,
     ))
     row = cur.fetchone()
     conn.commit()
@@ -3239,13 +3591,8 @@ def add_collab(payload: CollabCreate):
         VALUES (%s, %s, %s, %s, %s, %s, %s)
         RETURNING *
     """, (
-        payload.title.strip(),
-        payload.owner_name.strip(),
-        payload.institution.strip(),
-        payload.category.strip(),
-        payload.description.strip(),
-        payload.skills_needed.strip(),
-        now,
+        payload.title.strip(), payload.owner_name.strip(), payload.institution.strip(),
+        payload.category.strip(), payload.description.strip(), payload.skills_needed.strip(), now,
     ))
     row = cur.fetchone()
     conn.commit()
@@ -3274,12 +3621,7 @@ def add_post(payload: PostCreate):
         INSERT INTO feed_posts (author_name, badge, content, created_at)
         VALUES (%s, %s, %s, %s)
         RETURNING *
-    """, (
-        payload.author_name.strip(),
-        payload.badge.strip(),
-        payload.content.strip(),
-        now,
-    ))
+    """, (payload.author_name.strip(), payload.badge.strip(), payload.content.strip(), now))
     row = cur.fetchone()
     conn.commit()
     cur.close()

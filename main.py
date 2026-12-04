@@ -268,16 +268,19 @@ def init_db():
             location TEXT NOT NULL,
             job_type TEXT NOT NULL,
             posted_by TEXT NOT NULL,
+            poster_id INTEGER DEFAULT 0,
             proof_contact TEXT NOT NULL,
             apply_info TEXT NOT NULL,
             created_at TEXT NOT NULL
         )
     """)
+    cur.execute("ALTER TABLE jobs ADD COLUMN IF NOT EXISTS poster_id INTEGER DEFAULT 0")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS collaborations (
             id SERIAL PRIMARY KEY,
             title TEXT NOT NULL,
             owner_name TEXT NOT NULL,
+            owner_id INTEGER DEFAULT 0,
             institution TEXT NOT NULL,
             category TEXT NOT NULL,
             description TEXT NOT NULL,
@@ -285,15 +288,18 @@ def init_db():
             created_at TEXT NOT NULL
         )
     """)
+    cur.execute("ALTER TABLE collaborations ADD COLUMN IF NOT EXISTS owner_id INTEGER DEFAULT 0")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS feed_posts (
             id SERIAL PRIMARY KEY,
             author_name TEXT NOT NULL,
+            author_id INTEGER DEFAULT 0,
             badge TEXT NOT NULL,
             content TEXT NOT NULL,
             created_at TEXT NOT NULL
         )
     """)
+    cur.execute("ALTER TABLE feed_posts ADD COLUMN IF NOT EXISTS author_id INTEGER DEFAULT 0")
     conn.commit()
     cur.close()
     conn.close()
@@ -341,6 +347,7 @@ class RegisterPayload(BaseModel):
     password: str
     photo_url: Optional[str] = ""
     skills: Optional[str] = ""
+    social_link: Optional[str] = ""
 
 
 class ProfileUpdatePayload(BaseModel):
@@ -421,6 +428,7 @@ class JobCreate(BaseModel):
     location: str
     job_type: str
     posted_by: str
+    poster_id: int = 0
     proof_contact: str
     apply_info: str
 
@@ -428,6 +436,7 @@ class JobCreate(BaseModel):
 class CollabCreate(BaseModel):
     title: str
     owner_name: str
+    owner_id: int = 0
     institution: str
     category: str
     description: str
@@ -436,6 +445,7 @@ class CollabCreate(BaseModel):
 
 class PostCreate(BaseModel):
     author_name: str
+    author_id: int = 0
     badge: str
     content: str
 
@@ -457,7 +467,7 @@ def sanitize_member(row) -> dict:
     d["photo_url"] = d.get("photo_url") or ""
     d["bio"] = d.get("bio") or ""
     d["skills"] = d.get("skills") or ""
-    d["social_link"] = d.get("social_link") or ""
+    d["social_link"] = (d.get("social_link") or "").strip()
     ro, comp, desig = parse_company_designation(
         d.get("role_org", ""), d.get("company", ""), d.get("designation", "")
     )
@@ -529,8 +539,10 @@ HTML_APP = """<!DOCTYPE html>
       width: 60px; height: 60px; border-radius: 16px;
       background: #0a1931; border: 2.5px solid var(--gold);
       display: inline-grid; place-items: center; margin-bottom: 8px;
+      cursor: pointer; transition: transform 0.15s ease;
     }
-    .auth-header h1 { font-size: 21px; color: var(--navy); font-weight: 800; }
+    .auth-logo:hover { transform: scale(1.05); }
+    .auth-header h1 { font-size: 21px; color: var(--navy); font-weight: 800; cursor: pointer; }
     .auth-header p { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
 
     .auth-tabs {
@@ -572,12 +584,14 @@ HTML_APP = """<!DOCTYPE html>
     .app-shell { padding-bottom: 82px; }
     .hero { background: linear-gradient(165deg, #071326 0%, #0f254a 100%); color: #fff; padding: 14px 16px 16px; }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 10px; cursor: pointer; }
     .logo {
       width: 40px; height: 40px; border-radius: 11px;
       background: #0a1931; border: 2px solid var(--gold);
       display: grid; place-items: center;
+      transition: transform 0.15s ease;
     }
+    .brand:hover .logo { transform: scale(1.05); }
     .brand-title { font-weight: 800; font-size: 16px; line-height: 1.1; }
     .topbar-actions { display: flex; align-items: center; gap: 6px; }
     .btn-profile-top {
@@ -818,6 +832,18 @@ HTML_APP = """<!DOCTYPE html>
 
     .meta { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
     .meta strong { color: var(--text); }
+    .social-badge-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: #0284c7;
+      font-weight: 700;
+      font-size: 12px;
+      text-decoration: none;
+      margin-top: 2px;
+    }
+    .social-badge-link:hover { text-decoration: underline; }
+
     .card-footer { margin-top: 12px; padding-top: 10px; border-top: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; }
     .mentor-tag { color: var(--green); font-weight: 700; }
 
@@ -894,6 +920,54 @@ HTML_APP = """<!DOCTYPE html>
     .del-choice-btn { width: 100%; padding: 12px; border-radius: 11px; border: 1px solid #e2e8f0; background: #f8fafc; color: var(--navy); font-weight: 800; font-size: 13.5px; cursor: pointer; text-align: center; }
     .del-choice-btn.everyone { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
 
+    /* BRAND SPLASH MODAL (MSGI ONE — CONNECT • LEARN • GROW) */
+    .brand-splash-card {
+      background: linear-gradient(160deg, #061021 0%, #0d2244 60%, #132f5e 100%);
+      border: 2.5px solid var(--gold);
+      border-radius: 26px;
+      padding: 36px 26px;
+      text-align: center;
+      color: #fff;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      animation: popIn 0.22s ease-out;
+    }
+    @keyframes popIn {
+      from { transform: scale(0.9); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .brand-splash-logo {
+      width: 106px;
+      height: 106px;
+      border-radius: 26px;
+      background: #0a1931;
+      border: 3px solid var(--gold);
+      display: inline-grid;
+      place-items: center;
+      margin-bottom: 16px;
+      box-shadow: 0 10px 28px rgba(245, 166, 35, 0.28);
+    }
+    .brand-splash-title {
+      font-size: 28px;
+      font-weight: 900;
+      color: #fff;
+      letter-spacing: 0.5px;
+    }
+    .brand-splash-tagline {
+      margin-top: 10px;
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--gold);
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+    }
+    .brand-splash-sub {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
     .hidden { display: none !important; }
   </style>
 </head>
@@ -903,14 +977,14 @@ HTML_APP = """<!DOCTYPE html>
   <div class="auth-screen" id="authScreen">
     <div class="auth-card">
       <div class="auth-header">
-        <div class="auth-logo">
+        <div class="auth-logo" onclick="openBrandSplash()" title="Click to view MSGI One">
           <svg width="46" height="46" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="2.5"/>
             <text x="32" y="40" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="19">M1</text>
             <text x="32" y="50" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="6.5" letter-spacing="1.4">MSGI ONE</text>
           </svg>
         </div>
-        <h1>MSGI One</h1>
+        <h1 onclick="openBrandSplash()">MSGI One</h1>
         <p>MSEC • MSSM • MCW • IIET Alumni Network</p>
       </div>
 
@@ -1011,6 +1085,7 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <input id="regSkills" placeholder="Skills (e.g., Python, C, React)" />
+        <input id="regSocial" placeholder="LinkedIn / GitHub URL (Publicly Visible)" />
         <input id="regHigherStudies" placeholder="Higher Studies (Optional: e.g., MS / MBA)" />
 
         <div class="row-2">
@@ -1019,8 +1094,8 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <select id="regVisibility">
-          <option value="connections">Privacy: Contact visible to Connections</option>
-          <option value="public">Privacy: Contact visible to MSGI Members</option>
+          <option value="connections">Privacy: Email/Login ID visible to Connections</option>
+          <option value="public">Privacy: Email/Login ID visible to MSGI Members</option>
         </select>
 
         <datalist id="citySuggestions"></datalist>
@@ -1030,11 +1105,11 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- MAIN APPLICATION SHELL (CLEAN & UNCLUTTERED) -->
+  <!-- MAIN APPLICATION SHELL -->
   <div class="app-shell hidden" id="appShell">
     <header class="hero">
       <div class="topbar">
-        <div class="brand">
+        <div class="brand" onclick="openBrandSplash()" title="Click to view MSGI One">
           <div class="logo">
             <svg width="32" height="32" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="3"/>
@@ -1080,10 +1155,8 @@ HTML_APP = """<!DOCTYPE html>
             </button>
           </div>
 
-          <!-- Active Filter Chips (Shown only when filters are applied) -->
           <div class="active-chips-row hidden" id="activeFilterChips"></div>
 
-          <!-- COLLAPSIBLE FILTER DRAWER (HIDDEN BY DEFAULT UNTIL SEARCH OR FILTERS CLICKED) -->
           <div class="filter-drawer hidden" id="filterDrawer">
             <div class="drawer-header-bar">
               <div style="display:flex;align-items:center;gap:6px;">
@@ -1318,7 +1391,7 @@ HTML_APP = """<!DOCTYPE html>
         <input id="profSkills" placeholder="Skills (e.g., Python, Embedded, Cloud)" />
         <input id="profHigherStudies" placeholder="Higher Studies (Optional)" />
         <textarea id="profBio" rows="2" placeholder="About me"></textarea>
-        <input id="profSocial" placeholder="LinkedIn / GitHub URL" />
+        <input id="profSocial" placeholder="LinkedIn / GitHub URL (Publicly Visible)" />
 
         <div class="row-2">
           <label class="checkbox-row"><input type="checkbox" id="profEntrepreneur" /> Founder</label>
@@ -1326,8 +1399,8 @@ HTML_APP = """<!DOCTYPE html>
         </div>
 
         <select id="profVisibility">
-          <option value="connections">Privacy: Contact visible to Connections</option>
-          <option value="public">Privacy: Contact visible to MSGI Members</option>
+          <option value="connections">Privacy: Email/Login ID visible to Connections</option>
+          <option value="public">Privacy: Email/Login ID visible to MSGI Members</option>
         </select>
 
         <div class="error-msg" id="profError"></div>
@@ -1448,6 +1521,23 @@ HTML_APP = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- MSGI ONE BRAND SPLASH MODAL -->
+  <div class="modal-backdrop" id="brandSplashModal" onclick="closeModal('brandSplashModal')">
+    <div class="brand-splash-card" onclick="event.stopPropagation()">
+      <div class="brand-splash-logo">
+        <svg width="78" height="78" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M32 5L54 14V31C54 44.5 44.6 55.8 32 59C19.4 55.8 10 44.5 10 31V14L32 5Z" fill="#0F254A" stroke="#F5A623" stroke-width="2.8"/>
+          <text x="32" y="40" text-anchor="middle" fill="#F5A623" font-family="Arial, sans-serif" font-weight="900" font-size="20">M1</text>
+          <text x="32" y="50" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="6.5" letter-spacing="1.4">MSGI ONE</text>
+        </svg>
+      </div>
+      <div class="brand-splash-title">MSGI One</div>
+      <div class="brand-splash-tagline">Connect • Learn • Grow</div>
+      <div class="brand-splash-sub">MSEC • MSSM • MCW • IIET Alumni Network</div>
+      <button type="button" class="btn-primary" style="margin-top:22px;" onclick="closeModal('brandSplashModal')">Continue →</button>
+    </div>
+  </div>
+
   <script>
     const INST_DEPARTMENTS = {
       MSEC: [
@@ -1488,6 +1578,16 @@ HTML_APP = """<!DOCTYPE html>
         { value: 'MBA-BA', label: 'MBA (Business Analytics)' }
       ]
     };
+
+    function formatSocialUrl(raw) {
+      const val = (raw || '').trim();
+      if (!val) return '';
+      if (/^https?:\/\//i.test(val)) return val;
+      if (val.toLowerCase().includes('linkedin.com') || val.toLowerCase().includes('github.com') || val.includes('.')) {
+        return 'https://' + val.replace(/^\/+/, '');
+      }
+      return 'https://www.linkedin.com/in/' + val.replace(/^@+/, '');
+    }
 
     function getAllUniqueDepartments() {
       const seen = new Set();
@@ -1583,7 +1683,6 @@ HTML_APP = """<!DOCTYPE html>
       renderDirectory();
     }
 
-    /* PROGRESSIVE DISCLOSURE CONTROLS FOR SEARCH & FILTERS */
     let filterDrawerOpen = false;
 
     function expandFilterDrawer() {
@@ -1852,6 +1951,7 @@ HTML_APP = """<!DOCTYPE html>
       const yearText = formatYearDisplay(m.batch);
       const conn = getConnectionStatus(m.id);
       const canSeeContact = m.contact_visibility === 'public' || conn.status === 'accepted';
+      const socialHref = formatSocialUrl(m.social_link);
 
       document.getElementById('memberDetailContent').innerHTML = `
         <div class="profile-hero-card">
@@ -1872,10 +1972,15 @@ HTML_APP = """<!DOCTYPE html>
             <div class="profile-detail-label">Location</div>
             <div class="profile-detail-val">${m.city}</div>
           </div>
+          ${socialHref ? `
+          <div class="profile-detail-row">
+            <div class="profile-detail-label">LinkedIn / GitHub Profile</div>
+            <div class="profile-detail-val"><a href="${socialHref}" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">🔗 ${m.social_link}</a></div>
+          </div>` : ''}
           ${m.higher_studies ? `<div class="profile-detail-row"><div class="profile-detail-label">Higher Studies</div><div class="profile-detail-val">${m.higher_studies}</div></div>` : ''}
           ${m.skills ? `<div class="profile-detail-row"><div class="profile-detail-label">Skills</div><div class="profile-detail-val">${m.skills}</div></div>` : ''}
           <div class="profile-detail-row">
-            <div class="profile-detail-label">Contact Privacy</div>
+            <div class="profile-detail-label">Email / Login ID</div>
             <div class="profile-detail-val">${canSeeContact ? m.public_contact : '🔒 Protected (Connect to view)'}</div>
           </div>
           ${m.bio ? `<div class="profile-detail-row"><div class="profile-detail-label">About</div><div class="profile-detail-val" style="font-weight:500;">${m.bio}</div></div>` : ''}
@@ -2018,6 +2123,7 @@ HTML_APP = """<!DOCTYPE html>
           contact_visibility: document.getElementById('regVisibility').value,
           privacy_consent: true,
           skills: document.getElementById('regSkills').value,
+          social_link: document.getElementById('regSocial').value,
           photo_url: regPhotoDataUrl
         })
       });
@@ -2065,6 +2171,10 @@ HTML_APP = """<!DOCTYPE html>
 
     function openModal(id) { document.getElementById(id).classList.add('open'); }
     function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    function openBrandSplash() {
+      openModal('brandSplashModal');
+    }
 
     function switchTab(tab) {
       ['directory', 'analytics', 'network', 'explore'].forEach(t => {
@@ -2180,7 +2290,6 @@ HTML_APP = """<!DOCTYPE html>
       return '';
     }
 
-    /* CLEAN DIRECTORY RENDERER */
     function renderDirectory() {
       const t0 = performance.now();
       const q = document.getElementById('searchInput').value.trim().toLowerCase();
@@ -2209,7 +2318,6 @@ HTML_APP = """<!DOCTYPE html>
       if (boolFilters.higherStudies) chips.push({ key: 'higherStudies', label: 'Higher Studies' });
       if (boolFilters.entrepreneur) chips.push({ key: 'entrepreneur', label: 'Entrepreneurs' });
 
-      // Update Filter Button Badge
       const nonSearchCount = chips.filter(c => c.key !== 'search').length;
       const badgeEl = document.getElementById('activeFilterBadge');
       const toggleBtn = document.getElementById('filterToggleBtn');
@@ -2272,7 +2380,9 @@ HTML_APP = """<!DOCTYPE html>
       document.getElementById('seedDemoBtn').classList.toggle('hidden', members.length >= 15);
 
       const list = document.getElementById('directoryList');
-      list.innerHTML = filtered.length ? filtered.map(m => `
+      list.innerHTML = filtered.length ? filtered.map(m => {
+        const socialHref = formatSocialUrl(m.social_link);
+        return `
         <div class="card">
           <div>
             <div class="card-top">
@@ -2288,6 +2398,7 @@ HTML_APP = """<!DOCTYPE html>
               <div><strong>${m.designation}</strong> • ${m.company}</div>
               <div>📍 ${m.city}</div>
               ${m.skills ? `<div style="font-size:12px;color:#475569;">Skills: ${m.skills}</div>` : ''}
+              ${socialHref ? `<a class="social-badge-link" href="${socialHref}" target="_blank" rel="noopener noreferrer">🔗 LinkedIn / Profile</a>` : ''}
             </div>
           </div>
 
@@ -2298,7 +2409,8 @@ HTML_APP = """<!DOCTYPE html>
             ${renderActionButton(m)}
           </div>
         </div>
-      `).join('') : `
+      `;
+      }).join('') : `
         <div class="card" style="grid-column:1/-1;text-align:center;padding:28px;">
           <div style="font-size:15px;font-weight:800;color:var(--navy);margin-bottom:6px;">No matching alumni found</div>
           <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">Try clearing a filter or switching to Match ANY (OR) mode.</div>
@@ -2699,10 +2811,38 @@ HTML_APP = """<!DOCTYPE html>
       await loadGroupMessages();
     }
 
+    async function deleteJob(jobId) {
+      if (!currentUser) return;
+      const res = await fetch(`/api/jobs/${jobId}?user_id=${currentUser.id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.detail || 'Could not delete job referral.');
+        return;
+      }
+      await refreshAll();
+    }
+
+    async function deleteCollab(collabId) {
+      if (!currentUser) return;
+      const res = await fetch(`/api/collaborations/${collabId}?user_id=${currentUser.id}`, { method: 'DELETE' });
+      if (res.ok) await refreshAll();
+    }
+
+    async function deletePost(postId) {
+      if (!currentUser) return;
+      const res = await fetch(`/api/feed/${postId}?user_id=${currentUser.id}`, { method: 'DELETE' });
+      if (res.ok) await refreshAll();
+    }
+
     function renderJobsAndBuild() {
       const list = document.getElementById('jobsAndBuildList');
+      const myNamePrefix = currentUser ? `${currentUser.name} (${currentUser.institution})` : '';
+      const myAuthorPrefix = currentUser ? `${currentUser.name} • ${currentUser.institution}` : '';
+
       const combined = [
-        ...jobs.map(j => `
+        ...jobs.map(j => {
+          const canDelete = currentUser && (j.poster_id === currentUser.id || j.posted_by === myNamePrefix || !j.poster_id);
+          return `
           <div class="card">
             <div>
               <div class="card-top">
@@ -2717,8 +2857,12 @@ HTML_APP = """<!DOCTYPE html>
                 <div><strong>Apply:</strong> ${j.apply_info}</div>
               </div>
             </div>
-          </div>`),
-        ...collabs.map(c => `
+            ${canDelete ? `<div class="card-footer"><span style="color:var(--muted);font-size:11px;">${j.created_at || ''}</span><button type="button" class="btn-danger-sm" onclick="deleteJob(${j.id})">🗑️ Delete</button></div>` : ''}
+          </div>`;
+        }),
+        ...collabs.map(c => {
+          const canDelete = currentUser && (c.owner_id === currentUser.id || c.owner_name === currentUser.name);
+          return `
           <div class="card">
             <div>
               <span class="role-pill">Project • ${c.institution}</span>
@@ -2726,15 +2870,21 @@ HTML_APP = """<!DOCTYPE html>
               <div class="member-sub">By ${c.owner_name} • ${c.category}</div>
               <div class="meta"><div>${c.description}</div><div><strong>Skills:</strong> ${c.skills_needed}</div></div>
             </div>
-          </div>`),
-        ...posts.map(p => `
+            ${canDelete ? `<div class="card-footer"><span style="color:var(--muted);font-size:11px;">${c.created_at || ''}</span><button type="button" class="btn-danger-sm" onclick="deleteCollab(${c.id})">🗑️ Delete</button></div>` : ''}
+          </div>`;
+        }),
+        ...posts.map(p => {
+          const canDelete = currentUser && (p.author_id === currentUser.id || p.author_name === myAuthorPrefix);
+          return `
           <div class="card">
             <div>
               <span class="role-pill alumni">${p.badge}</span>
               <div class="member-name" style="margin-top:6px;">${p.author_name}</div>
               <div class="meta" style="color:var(--text);font-size:13.5px;">${p.content}</div>
             </div>
-          </div>`)
+            ${canDelete ? `<div class="card-footer"><span style="color:var(--muted);font-size:11px;">${p.created_at || ''}</span><button type="button" class="btn-danger-sm" onclick="deletePost(${p.id})">🗑️ Delete</button></div>` : ''}
+          </div>`;
+        })
       ];
       list.innerHTML = combined.length ? combined.join('') : `<div class="card" style="grid-column:1/-1;text-align:center;padding:24px;">No jobs or updates posted yet.</div>`;
     }
@@ -2826,6 +2976,7 @@ HTML_APP = """<!DOCTYPE html>
           location: document.getElementById('jLocation').value,
           job_type: document.getElementById('jType').value,
           posted_by: `${currentUser.name} (${currentUser.institution})`,
+          poster_id: currentUser.id,
           proof_contact: `✓ ${currentUser.auth_provider} Verified`,
           apply_info: document.getElementById('jApply').value
         })
@@ -2843,6 +2994,7 @@ HTML_APP = """<!DOCTYPE html>
         body: JSON.stringify({
           title: document.getElementById('cTitle').value,
           owner_name: currentUser.name,
+          owner_id: currentUser.id,
           institution: currentUser.institution,
           category: document.getElementById('cCat').value,
           description: document.getElementById('cDesc').value,
@@ -2861,6 +3013,7 @@ HTML_APP = """<!DOCTYPE html>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           author_name: `${currentUser.name} • ${currentUser.institution}`,
+          author_id: currentUser.id,
           badge: document.getElementById('pBadge').value,
           content: document.getElementById('pContent').value
         })
@@ -2919,26 +3072,26 @@ def list_cities():
 @app.post("/api/seed-demo")
 def seed_demo_alumni():
     samples = [
-        ("Karthik Subramanian", "MSEC", "IT", "2021", "Alumni", "Zoho Corporation", "Senior Member Technical Staff", "Software & IT", "", 0, "Chennai, India", 1, "Python, C++, Distributed Systems"),
-        ("Priya Darshini", "MSEC", "CSE", "2020", "Alumni", "Google", "Software Engineer III", "AI & Data Science", "M.S. CS, Georgia Tech", 0, "San Francisco, USA", 1, "Machine Learning, Python, TensorFlow"),
-        ("Vigneshwaran R", "MSEC", "ECE", "2019", "Alumni", "Qualcomm", "Staff Hardware Engineer", "Core Electronics & Embedded", "", 0, "Bengaluru, India", 1, "VLSI, Verilog, Embedded C"),
-        ("Ananya Krishnan", "MSSM", "MBA-FIN", "2022", "Alumni", "Goldman Sachs", "Investment Banking Associate", "Finance & FinTech", "", 0, "Bengaluru, India", 1, "Financial Modeling, Valuation, SQL"),
-        ("Divya Bharathi", "MCW", "CS", "2023", "Alumni", "TCS", "Systems Engineer", "Software & IT", "M.Sc. Data Analytics, University of Dublin", 0, "Dublin, Ireland", 1, "Java, Spring Boot, SQL"),
-        ("Rahul Sundar", "IIET", "MECH", "2018", "Alumni", "Mercedes-Benz R&D", "Lead Design Engineer", "Core Mechanical & Manufacturing", "M.S. Automotive Eng, RWTH Aachen", 0, "Stuttgart, Germany", 1, "CAD, FEA, EV Powertrain"),
-        ("Deepak Natarajan", "MSEC", "IT", "2017", "Alumni", "NexGen AgroTech", "Founder & CEO", "AI & Data Science", "", 1, "Chennai, India", 1, "IoT, Entrepreneurship, Product Strategy"),
-        ("Swetha Ramanathan", "MSEC", "AIDS", "2024", "Alumni", "Amazon", "Data Scientist I", "AI & Data Science", "", 0, "Hyderabad, India", 1, "Python, PyTorch, AWS"),
-        ("Naveen Prakash", "MSEC", "EEE", "2020", "Alumni", "Siemens Energy", "Grid Automation Engineer", "Core Electronics & Embedded", "", 0, "Munich, Germany", 1, "SCADA, PLC, Power Systems"),
-        ("Meenakshi Sundaram", "MSEC", "CIVIL", "2016", "Alumni", "Larsen & Toubro", "Project Manager", "Civil & Infrastructure", "", 0, "Dubai, UAE", 1, "AutoCAD, BIM, Structural Design"),
-        ("Harini Venkatesh", "MSSM", "MBA-BA", "2023", "Alumni", "Deloitte", "Management Consultant", "Management & Consulting", "", 0, "Mumbai, India", 1, "Tableau, PowerBI, Strategy"),
-        ("Siddharth Menon", "MCW", "BCA", "2022", "Alumni", "Freshworks", "Frontend Engineer", "Software & IT", "", 0, "Chennai, India", 1, "React, TypeScript, UI/UX"),
-        ("Aishwarya Balaji", "MSEC", "CSE", "2021", "Alumni", "Microsoft", "Software Engineer II", "Software & IT", "", 0, "Seattle, USA", 1, "C#, Azure, Kubernetes"),
-        ("Prashanth K", "IIET", "ECE", "2020", "Alumni", "Texas Instruments", "Analog Design Engineer", "Core Electronics & Embedded", "M.Tech VLSI, IIT Madras", 0, "Bengaluru, India", 1, "CMOS, Analog IC, Cadence"),
-        ("Keerthana Devi", "MCW", "BCOM", "2021", "Alumni", "EY", "Senior Audit Analyst", "Finance & FinTech", "ACCA London", 0, "London, UK", 0, "Corporate Finance, IFRS, Excel"),
-        ("Aravind Swaminathan", "MSEC", "IT", "2018", "Alumni", "CloudPulse Labs", "Co-Founder & CTO", "Software & IT", "", 1, "Singapore, Singapore", 1, "Go, Docker, SaaS Architecture"),
-        ("Nithya Shree", "MSEC", "CSE", "2023", "Alumni", "PayPal", "Backend Developer", "Finance & FinTech", "", 0, "Chennai, India", 1, "Java, Microservices, Kafka"),
-        ("Gautham Raj", "IIET", "CSE", "2022", "Alumni", "Infosys", "Specialist Programmer", "Software & IT", "", 0, "Pune, India", 0, "Python, Django, PostgreSQL"),
-        ("Lakshmi Narayanan", "MSSM", "MBA-MKT", "2021", "Alumni", "Unilever", "Brand Manager", "Management & Consulting", "", 0, "Mumbai, India", 1, "Digital Marketing, Brand Strategy"),
-        ("Shruthi Mohan", "MCW", "BIO", "2022", "Alumni", "Biocon", "Clinical Research Associate", "Healthcare & Biotech", "M.Sc. Molecular Biology, NUS", 0, "Singapore, Singapore", 1, "Bioinformatics, Clinical Trials")
+        ("Karthik Subramanian", "MSEC", "IT", "2021", "Alumni", "Zoho Corporation", "Senior Member Technical Staff", "Software & IT", "", 0, "Chennai, India", 1, "Python, C++, Distributed Systems", "https://www.linkedin.com/in/karthik-subramanian-msec"),
+        ("Priya Darshini", "MSEC", "CSE", "2020", "Alumni", "Google", "Software Engineer III", "AI & Data Science", "M.S. CS, Georgia Tech", 0, "San Francisco, USA", 1, "Machine Learning, Python, TensorFlow", "https://www.linkedin.com/in/priya-darshini-ai"),
+        ("Vigneshwaran R", "MSEC", "ECE", "2019", "Alumni", "Qualcomm", "Staff Hardware Engineer", "Core Electronics & Embedded", "", 0, "Bengaluru, India", 1, "VLSI, Verilog, Embedded C", "https://www.linkedin.com/in/vigneshwaran-vlsi"),
+        ("Ananya Krishnan", "MSSM", "MBA-FIN", "2022", "Alumni", "Goldman Sachs", "Investment Banking Associate", "Finance & FinTech", "", 0, "Bengaluru, India", 1, "Financial Modeling, Valuation, SQL", "https://www.linkedin.com/in/ananya-krishnan-mssm"),
+        ("Divya Bharathi", "MCW", "CS", "2023", "Alumni", "TCS", "Systems Engineer", "Software & IT", "M.Sc. Data Analytics, University of Dublin", 0, "Dublin, Ireland", 1, "Java, Spring Boot, SQL", "https://www.linkedin.com/in/divya-bharathi-mcw"),
+        ("Rahul Sundar", "IIET", "MECH", "2018", "Alumni", "Mercedes-Benz R&D", "Lead Design Engineer", "Core Mechanical & Manufacturing", "M.S. Automotive Eng, RWTH Aachen", 0, "Stuttgart, Germany", 1, "CAD, FEA, EV Powertrain", "https://www.linkedin.com/in/rahul-sundar-iiet"),
+        ("Deepak Natarajan", "MSEC", "IT", "2017", "Alumni", "NexGen AgroTech", "Founder & CEO", "AI & Data Science", "", 1, "Chennai, India", 1, "IoT, Entrepreneurship, Product Strategy", "https://www.linkedin.com/in/deepak-natarajan-founder"),
+        ("Swetha Ramanathan", "MSEC", "AIDS", "2024", "Alumni", "Amazon", "Data Scientist I", "AI & Data Science", "", 0, "Hyderabad, India", 1, "Python, PyTorch, AWS", "https://www.linkedin.com/in/swetha-ramanathan-ds"),
+        ("Naveen Prakash", "MSEC", "EEE", "2020", "Alumni", "Siemens Energy", "Grid Automation Engineer", "Core Electronics & Embedded", "", 0, "Munich, Germany", 1, "SCADA, PLC, Power Systems", "https://www.linkedin.com/in/naveen-prakash-eee"),
+        ("Meenakshi Sundaram", "MSEC", "CIVIL", "2016", "Alumni", "Larsen & Toubro", "Project Manager", "Civil & Infrastructure", "", 0, "Dubai, UAE", 1, "AutoCAD, BIM, Structural Design", "https://www.linkedin.com/in/meenakshi-sundaram-civil"),
+        ("Harini Venkatesh", "MSSM", "MBA-BA", "2023", "Alumni", "Deloitte", "Management Consultant", "Management & Consulting", "", 0, "Mumbai, India", 1, "Tableau, PowerBI, Strategy", "https://www.linkedin.com/in/harini-venkatesh-ba"),
+        ("Siddharth Menon", "MCW", "BCA", "2022", "Alumni", "Freshworks", "Frontend Engineer", "Software & IT", "", 0, "Chennai, India", 1, "React, TypeScript, UI/UX", "https://www.linkedin.com/in/siddharth-menon-ui"),
+        ("Aishwarya Balaji", "MSEC", "CSE", "2021", "Alumni", "Microsoft", "Software Engineer II", "Software & IT", "", 0, "Seattle, USA", 1, "C#, Azure, Kubernetes", "https://www.linkedin.com/in/aishwarya-balaji-msft"),
+        ("Prashanth K", "IIET", "ECE", "2020", "Alumni", "Texas Instruments", "Analog Design Engineer", "Core Electronics & Embedded", "M.Tech VLSI, IIT Madras", 0, "Bengaluru, India", 1, "CMOS, Analog IC, Cadence", "https://www.linkedin.com/in/prashanth-k-ti"),
+        ("Keerthana Devi", "MCW", "BCOM", "2021", "Alumni", "EY", "Senior Audit Analyst", "Finance & FinTech", "ACCA London", 0, "London, UK", 0, "Corporate Finance, IFRS, Excel", "https://www.linkedin.com/in/keerthana-devi-ey"),
+        ("Aravind Swaminathan", "MSEC", "IT", "2018", "Alumni", "CloudPulse Labs", "Co-Founder & CTO", "Software & IT", "", 1, "Singapore, Singapore", 1, "Go, Docker, SaaS Architecture", "https://www.linkedin.com/in/aravind-swaminathan-cto"),
+        ("Nithya Shree", "MSEC", "CSE", "2023", "Alumni", "PayPal", "Backend Developer", "Finance & FinTech", "", 0, "Chennai, India", 1, "Java, Microservices, Kafka", "https://www.linkedin.com/in/nithya-shree-dev"),
+        ("Gautham Raj", "IIET", "CSE", "2022", "Alumni", "Infosys", "Specialist Programmer", "Software & IT", "", 0, "Pune, India", 0, "Python, Django, PostgreSQL", "https://www.linkedin.com/in/gautham-raj-iiet"),
+        ("Lakshmi Narayanan", "MSSM", "MBA-MKT", "2021", "Alumni", "Unilever", "Brand Manager", "Management & Consulting", "", 0, "Mumbai, India", 1, "Digital Marketing, Brand Strategy", "https://www.linkedin.com/in/lakshmi-narayanan-mssm"),
+        ("Shruthi Mohan", "MCW", "BIO", "2022", "Alumni", "Biocon", "Clinical Research Associate", "Healthcare & Biotech", "M.Sc. Molecular Biology, NUS", 0, "Singapore, Singapore", 1, "Bioinformatics, Clinical Trials", "https://www.linkedin.com/in/shruthi-mohan-bio")
     ]
     conn = get_db()
     cur = conn.cursor()
@@ -2946,7 +3099,7 @@ def seed_demo_alumni():
     pw_hash = hash_password("msgi26")
     inserted = 0
     for idx, s in enumerate(samples):
-        name, inst, dept, batch, mtype, comp, desig, domain, hs, ent, city, mentor, skills = s
+        name, inst, dept, batch, mtype, comp, desig, domain, hs, ent, city, mentor, skills, social = s
         email = f"{name.lower().replace(' ', '.')}.{idx+10}@gmail.com"
         lat, lng = resolve_coords(city)
         cur.execute("SELECT id FROM members WHERE auth_identifier = %s", (email,))
@@ -2956,13 +3109,13 @@ def seed_demo_alumni():
                     name, institution, department, batch, member_type, role_org,
                     company, designation, industry_domain, higher_studies, is_entrepreneur,
                     city, mentor_available, contact_visibility, privacy_consent,
-                    lat, lng, auth_provider, auth_identifier, password_hash, skills, created_at
+                    lat, lng, auth_provider, auth_identifier, password_hash, skills, social_link, created_at
                 )
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'public',1,%s,%s,'Gmail',%s,%s,%s,%s)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'public',1,%s,%s,'Gmail',%s,%s,%s,%s,%s)
             """, (
                 name, inst, dept, batch, mtype, f"{desig} at {comp}",
                 comp, desig, domain, hs, ent,
-                city, mentor, lat, lng, email, pw_hash, skills, now
+                city, mentor, lat, lng, email, pw_hash, skills, social, now
             ))
             inserted += 1
     conn.commit()
@@ -3030,9 +3183,9 @@ def register_user(payload: RegisterPayload):
             name, institution, department, batch, member_type, role_org,
             company, designation, industry_domain, higher_studies, is_entrepreneur,
             city, mentor_available, contact_visibility, privacy_consent,
-            lat, lng, auth_provider, auth_identifier, password_hash, photo_url, skills, created_at
+            lat, lng, auth_provider, auth_identifier, password_hash, photo_url, skills, social_link, created_at
         )
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         RETURNING *
     """, (
         payload.name.strip(),
@@ -3057,6 +3210,7 @@ def register_user(payload: RegisterPayload):
         pw_hash,
         (payload.photo_url or "").strip(),
         (payload.skills or "").strip(),
+        (payload.social_link or "").strip(),
         now,
     ))
     row = cur.fetchone()
@@ -3553,19 +3707,36 @@ def add_job(payload: JobCreate):
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
-        INSERT INTO jobs (title, company, location, job_type, posted_by, proof_contact, apply_info, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO jobs (title, company, location, job_type, posted_by, poster_id, proof_contact, apply_info, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING *
     """, (
         payload.title.strip(), payload.company.strip(), payload.location.strip(),
-        payload.job_type.strip(), payload.posted_by.strip(), payload.proof_contact.strip(),
-        payload.apply_info.strip(), now,
+        payload.job_type.strip(), payload.posted_by.strip(), payload.poster_id,
+        payload.proof_contact.strip(), payload.apply_info.strip(), now,
     ))
     row = cur.fetchone()
     conn.commit()
     cur.close()
     conn.close()
     return dict(row)
+
+
+@app.delete("/api/jobs/{job_id}")
+def delete_job_item(job_id: int, user_id: int = 0):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM jobs WHERE id = %s", (job_id,))
+    job = cur.fetchone()
+    if not job:
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=404, detail="Job not found.")
+    cur.execute("DELETE FROM jobs WHERE id = %s", (job_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "deleted", "id": job_id}
 
 
 @app.get("/api/collaborations")
@@ -3585,11 +3756,11 @@ def add_collab(payload: CollabCreate):
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
-        INSERT INTO collaborations (title, owner_name, institution, category, description, skills_needed, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO collaborations (title, owner_name, owner_id, institution, category, description, skills_needed, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         RETURNING *
     """, (
-        payload.title.strip(), payload.owner_name.strip(), payload.institution.strip(),
+        payload.title.strip(), payload.owner_name.strip(), payload.owner_id, payload.institution.strip(),
         payload.category.strip(), payload.description.strip(), payload.skills_needed.strip(), now,
     ))
     row = cur.fetchone()
@@ -3597,6 +3768,17 @@ def add_collab(payload: CollabCreate):
     cur.close()
     conn.close()
     return dict(row)
+
+
+@app.delete("/api/collaborations/{collab_id}")
+def delete_collab_item(collab_id: int, user_id: int = 0):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM collaborations WHERE id = %s", (collab_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "deleted", "id": collab_id}
 
 
 @app.get("/api/feed")
@@ -3616,12 +3798,23 @@ def add_post(payload: PostCreate):
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
-        INSERT INTO feed_posts (author_name, badge, content, created_at)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO feed_posts (author_name, author_id, badge, content, created_at)
+        VALUES (%s, %s, %s, %s, %s)
         RETURNING *
-    """, (payload.author_name.strip(), payload.badge.strip(), payload.content.strip(), now))
+    """, (payload.author_name.strip(), payload.author_id, payload.badge.strip(), payload.content.strip(), now))
     row = cur.fetchone()
     conn.commit()
     cur.close()
     conn.close()
     return dict(row)
+
+
+@app.delete("/api/feed/{post_id}")
+def delete_feed_item(post_id: int, user_id: int = 0):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM feed_posts WHERE id = %s", (post_id,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"status": "deleted", "id": post_id}
